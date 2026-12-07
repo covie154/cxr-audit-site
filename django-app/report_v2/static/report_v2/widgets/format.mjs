@@ -54,6 +54,17 @@ export function formatDateText(value) {
     return String(value).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, "$3/$2/$1");
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function formatBucketTick(bucket) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(bucket.period_start || "");
+    if (!match) { return String(bucket.label); }
+    const [, year, month, day] = match;
+    if (bucket.size === "year") { return year; }
+    const monthYear = MONTHS[Number(month) - 1] + " " + year;
+    return bucket.size === "month" ? monthYear : Number(day) + " " + monthYear;
+}
+
 function isTime(unit) {
     const u = String(unit || "");
     return u === "seconds" || u.includes("time") || u.includes("duration");

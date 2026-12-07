@@ -611,7 +611,20 @@ def editor_visual(request):
         if operation:
             if isinstance(operation, str):
                 operation = json.loads(operation)
+            if isinstance(operation, dict) and operation.get("action") == "card_to_yaml":
+                card = operation.get("card")
+                if not isinstance(card, dict):
+                    raise ValueError("Provide one card mapping.")
+                return JsonResponse({"card_yaml": yaml.safe_dump(
+                    visual.editable_card(card), allow_unicode=True, sort_keys=False,
+                )})
             text, layout = visual.transform(text, operation, settings=current_settings())
+            if operation.get("project_card"):
+                card = next((w for section in layout["sections"] for w in section["widgets"]
+                             if w["id"] == operation.get("widget_id")), None)
+                if card is None:
+                    raise ValueError("Choose an existing card.")
+                return JsonResponse({"card": visual.editable_card(card)})
         else:
             layout = visual.project_document(text)
         return JsonResponse({"yaml_text": text, "layout": layout, "catalog": visual.catalog(current_settings())})

@@ -57,14 +57,25 @@
 </dialog>
 
 <dialog class="editor-dialog card-options-dialog" data-role="card-options" aria-labelledby="cardOptionsTitle">
-    <form data-role="card-options-form">
+    <form data-role="card-options-form" novalidate>
         <header class="editor-header"><h2 id="cardOptionsTitle">Edit card</h2><button type="button" class="btn btn-outline" data-visual-action="cancel">Cancel</button></header>
-        <p class="editor-help">Choose the content, then adjust the optional settings and size.</p>
+        <div role="tablist" aria-label="Card editor" data-role="card-tabs">
+            <button id="card-visual-tab" type="button" role="tab" aria-selected="true" aria-controls="card-visual-panel">Visual</button>
+            <button id="card-yaml-tab" type="button" role="tab" aria-selected="false" aria-controls="card-yaml-panel" tabindex="-1">Card YAML</button>
+        </div>
+        <div id="card-visual-panel" role="tabpanel" aria-labelledby="card-visual-tab">
         <fieldset><legend>1. Content and display</legend>
             <label>Card title<input name="title" required maxlength="200"></label>
             <label>Card type<select name="type"></select></label>
+            <label data-role="table-picker" hidden>Table choice<select name="table_choice"></select></label>
+            <div data-role="card-analysis"></div>
             <label data-dynamic>What to measure<select name="measurement"></select><span class="editor-help" data-role="measure-description"></span></label>
             <div data-role="source-options" data-dynamic></div>
+            <fieldset data-role="scalar-prediction" hidden>
+                <legend>Prediction rule <span data-role="score-unit"></span></legend>
+                <label>Operator<select name="score_operator"><option value="gte">At least (&#8805;)</option><option value="gt">Greater than (&gt;)</option></select></label>
+                <label>Cutoff<input name="score_cutoff" type="number" step="any" disabled required></label>
+            </fieldset>
             <label data-text>Text<textarea name="text" rows="5" maxlength="10000"></textarea></label>
         </fieldset>
         <details data-dynamic><summary>2. Optional settings</summary>
@@ -81,6 +92,14 @@
                 <div class="card-size-fields"><label>From<input name="start" placeholder="M or YYYY-MM-DD"></label><label>To<input name="end" placeholder="D or YYYY-MM-DD"></label></div>
                 <p class="editor-help">D = latest date, M = start of month, D-30 = thirty days earlier. Dates use YYYY-MM-DD.</p>
                 <label data-line>Time interval<select name="bucket"><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="year">Year</option></select></label>
+                <fieldset data-y-axis>
+                    <legend>Y-axis range</legend>
+                    <div class="card-size-fields">
+                        <label>Minimum<input name="y_min" type="number" step="any" placeholder="Auto"></label>
+                        <label>Maximum<input name="y_max" type="number" step="any" placeholder="Auto"></label>
+                    </div>
+                    <p class="editor-help">Use the measurement's units. Enter a proportion such as 0.9 for 90%. Leave either field blank for automatic scaling.</p>
+                </fieldset>
                 <fieldset data-role="filter-options"><legend>Allow filters</legend></fieldset>
                 <fieldset data-role="comparison-options"><legend>Allow grouping</legend></fieldset>
                 <label>Default grouping<select name="default_group"></select></label>
@@ -97,7 +116,11 @@
             <label>Width (columns)<input name="width" type="number" min="1" max="12" required></label>
             <label>Height (rows)<input name="height" type="number" min="1" max="30" required></label>
         </div><button type="button" class="btn btn-outline" data-visual-action="preset">Use preset size</button></fieldset>
-        <p class="card-form-error" data-role="card-form-error" role="alert"></p>
+        </div>
+        <div id="card-yaml-panel" role="tabpanel" aria-labelledby="card-yaml-tab" hidden>
+            <label>Card YAML<textarea name="card_yaml" rows="18" spellcheck="false" aria-describedby="card-form-error"></textarea></label>
+        </div>
+        <p id="card-form-error" class="card-form-error" data-role="card-form-error" role="alert" tabindex="-1"></p>
         <div class="editor-actions"><button type="submit" class="btn btn-primary">Apply</button><button type="button" class="btn btn-outline" data-visual-action="preview-options">Preview</button><button type="button" class="btn btn-outline" data-visual-action="delete-card">Delete card</button></div>
     </form>
 </dialog>

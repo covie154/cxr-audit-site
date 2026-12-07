@@ -101,7 +101,8 @@ def _build_sources():
                 "score",
                 finding,
                 unit="0-100",
-                label=finding,
+                valid_range=(0, 100),
+                label=f"Lunit {finding.replace('_', ' ')} score",
                 description="Numeric Lunit score on the policy score scale.",
             )
         )
@@ -179,6 +180,14 @@ def _build_measurements():
     # ``requires_threshold_policy`` means the prediction role may be a numeric score source that needs a
     # policy to binarise; a label-valued prediction satisfies it without any thresholding.
     measurement_set = [
+        MeasurementSignature("grouped_summary", inputs={}, optional_inputs={"ground_truth": "label", "prediction": "label"},
+                             supports_comparison=False, supported_displays=("table", "line", "bar", "pie")),
+        MeasurementSignature("cross_tab", inputs={}, supported_displays=("table",)),
+        MeasurementSignature("numeric_distribution", inputs={"value": "score"}, supports_comparison=True,
+                             supported_displays=("boxplot",),
+                             description="Distribution of a numeric or duration source."),
+        MeasurementSignature("study_list", inputs={}, optional_inputs={"ground_truth": "label", "prediction": "label"},
+                             supported_displays=("table",)),
         MeasurementSignature(
             "record_count",
             inputs={},
@@ -223,7 +232,7 @@ def _build_measurements():
             inputs={"ground_truth": "label", "prediction": "label"},
             requires_threshold_policy=True,
             supports_comparison=True,
-            supported_displays=("table",),
+            supported_displays=("table", "confusion_matrix"),
             units={"n": "count", "accuracy": "ratio", "sensitivity": "ratio", "specificity": "ratio", "balanced_accuracy": "ratio"},
             description="Confusion-matrix derived table; the prediction may be a label or a thresholded score source.",
         )

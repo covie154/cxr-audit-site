@@ -106,10 +106,175 @@
                     },
                     "inputs": {
                       "type": "object",
-                      "additionalProperties": {
+                      "properties": {
+                        "prediction": {
+                          "oneOf": [
+                            {"type": "string", "minLength": 1},
+                            {
+                              "type": "object",
+                              "required": ["source", "transform"],
+                              "additionalProperties": false,
+                              "properties": {
+                                "source": {"type": "string", "minLength": 1},
+                                "transform": {
+                                  "type": "object",
+                                  "required": ["type", "operator", "value"],
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "type": {"const": "threshold"},
+                                    "operator": {"enum": ["gt", "gte"]},
+                                    "value": {"type": "number"},
+                                    "unit": {"type": "string", "minLength": 1}
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": {"type": "string", "minLength": 1}
+                    },
+                    "group_by": {
+                      "type": "array",
+                      "items": {
                         "type": "string",
-                        "minLength": 1
+                        "pattern": "^[a-z][a-z0-9_-]*$"
+                      },
+                      "minItems": 0,
+                      "maxItems": 4,
+                      "uniqueItems": true
+                    },
+                    "measures": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_-]*$"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "op": {
+                            "enum": [
+                              "count",
+                              "distinct_count",
+                              "mean",
+                              "median",
+                              "q1",
+                              "q3",
+                              "percent",
+                              "sensitivity",
+                              "specificity"
+                            ]
+                          },
+                          "source": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_-]*$"
+                          },
+                          "missing": {
+                            "enum": [
+                              "exclude",
+                              "zero",
+                              "include"
+                            ]
+                          },
+                          "condition": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "operator": {
+                                "enum": [
+                                  "gt",
+                                  "gte",
+                                  "lt",
+                                  "lte",
+                                  "eq"
+                                ]
+                              },
+                              "value": {
+                                "type": "number"
+                              },
+                              "denominator": {
+                                "enum": [
+                                  "eligible",
+                                  "recorded"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "operator",
+                              "value",
+                              "denominator"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "op",
+                          "missing"
+                        ]
+                      },
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "uniqueItems": false
+                    },
+                    "fixed_filters": {
+                      "type": "object",
+                      "maxProperties": 10,
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_-]*$"
+                      },
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "uniqueItems": true
                       }
+                    },
+                    "cross_tab": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "normalization": {
+                          "enum": [
+                            "count",
+                            "row",
+                            "column"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "normalization"
+                      ]
+                    },
+                    "named_discordance": {"type": "boolean"},
+                    "positive_classes": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "ground_truth": {"enum": [0, 1]},
+                        "prediction": {"enum": [0, 1]},
+                        "alternative_reference": {"enum": [0, 1]}
+                      }
+                    },
+                    "study_list": {
+                      "enum": [
+                        "all",
+                        "false_positives",
+                        "false_negatives"
+                      ]
                     },
                     "threshold_policy": {
                       "type": "string",
@@ -349,6 +514,97 @@
                     "pattern": "^[a-z][a-z0-9_-]*$"
                   }
                 },
+                "display": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_-]*$"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "precision": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 8
+                          },
+                          "unit": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "minItems": 1,
+                      "maxItems": 30,
+                      "uniqueItems": true
+                    },
+                    "sort": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_-]*$"
+                        },
+                        "order": {
+                          "enum": [
+                            "asc",
+                            "desc"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "order"
+                      ]
+                    },
+                    "chart": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "x": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_-]*$"
+                        },
+                        "y": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_-]*$"
+                          },
+                          "minItems": 1,
+                          "maxItems": 8,
+                          "uniqueItems": true
+                        },
+                        "split": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_-]*$"
+                        },
+                        "stack": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ]
+                    }
+                  }
+                },
                 "options": {
                   "type": "object",
                   "properties": {
@@ -366,6 +622,8 @@
                         "column_percent"
                       ]
                     },
+                    "y_min": { "type": "number" },
+                    "y_max": { "type": "number" },
                     "donut": {
                       "type": "boolean"
                     }
@@ -415,6 +673,7 @@
                       "benchmarks": false,
                       "columns": false,
                       "options": false,
+                      "display": false,
                       "export": false
                     },
                     "allOf": [

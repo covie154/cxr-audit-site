@@ -2,7 +2,8 @@
 from copy import deepcopy
 from dataclasses import replace
 from .projects.prime import get_project_definition
-from .projects.base import Source, Dimension
+from .projects.base import Source, Dimension, ProjectCatalogError
+from .thresholds import source_id as binding_source, widget_policy
 
 
 def configured_project(settings):
@@ -24,7 +25,8 @@ def configured_project(settings):
             kind = 'duration'
         matches = [s for s in sources.values() if s.field == field_id]
         for source in matches:
-            sources[source.source_id] = replace(source, label=config['label'], unit=config['unit'], kind=kind)
+            label = source.label if source.source_id == "lunit_findings" or source.valid_range else config["label"]
+            sources[source.source_id] = replace(source, label=label, unit=config['unit'], kind=kind)
         if not matches:
             name = 'field_' + field_id
             sources[name] = Source(name, kind, field_id, unit=config['unit'], label=config['label'])
@@ -48,36 +50,65 @@ def widget_project(widget):
     return configured_project(settings) if settings is not None else get_project_definition()
 
 
-def pin(widget, settings):
-    if widget.get('type') in {'text','divider','heading'}:
+def referenced_fields(widget, project, *, include_policy=True):
+    query = widget["query"]
+    sources = [binding_source(binding) for binding in query.get("inputs", {}).values()]
+    fields = {project.source(source).field for source in sources}
+    controls = widget.get("controls", {})
+    fields.update(project.dimension(d).field for d in controls.get("filters", []) + controls.get("compare_by", []))
+    dimensions = [*query.get("group_by", []), *query.get("fixed_filters", {})]
+    from .measurements.tabular import DATE_DIMENSIONS
+    fields.update(project.dimension(key).field for key in dimensions if key not in DATE_DIMENSIONS)
+    if any(key in DATE_DIMENSIONS for key in dimensions):
+        fields.add(project.source("procedure_date").field)
+    fields.update(project.source(measure["source"]).field for measure in query.get("measures", []) if "source" in measure)
+    if include_policy and "lunit_findings" in sources:
+        fields.update(widget_policy(query, project).findings)
+    return fields
+
+
+def reconcile(widget, original, settings):
+    if widget.get("type") in {"text", "divider", "heading"}:
         return widget
-    query = widget['query']
-    if 'field_semantics' in query:
+    query = widget.get("query")
+    if not isinstance(query, dict):
+        raise ValueError("query: provide card query settings.")
+    pinned = (original or {}).get("query", {}).get("field_semantics", {})
+    current = {**settings, **pinned}
+    project = configured_project(current)
+    try:
+        fields = referenced_fields(widget, project)
+    except (ValueError, KeyError, ProjectCatalogError) as exc:
+        raise ValueError(f"query: {exc}") from exc
+    query["field_semantics"] = {field: deepcopy(current[field]) for field in sorted(fields) if field in current}
+    return widget
+
+
+def pin(widget, settings):
+    if "field_semantics" in widget.get("query", {}):
         widget_project(widget)
         return widget
-    project = configured_project(settings)
-    fields = {project.source(source).field for source in query.get('inputs', {}).values()}
-    controls = widget.get('controls', {})
-    fields |= {project.dimension(d).field for d in controls.get('filters', []) + controls.get('compare_by', [])}
-    query['field_semantics'] = {f:deepcopy(settings[f]) for f in fields if f in settings}
-    return widget
+    return reconcile(widget, None, settings)
 
 
 def validate_bindings(widget, project):
     query = widget.get('query', {})
     settings = query.get('field_semantics', {})
-    controls = widget.get('controls', {})
     if 'field_semantics' in query:
-        required = {project.source(s).field for s in query.get('inputs', {}).values()}
-        required |= {project.dimension(d).field for d in controls.get('filters', []) + controls.get('compare_by', [])}
-        if set(settings) != required:
+        required = referenced_fields(widget, project)
+        legacy = referenced_fields(widget, project, include_policy=False)
+        if set(settings) not in (required, legacy):
             raise ValueError('Field snapshot must cover exactly the referenced sources and dimensions.')
     roles = query.get('inputs', {})
     for role, source_id in roles.items():
-        source = project.source(source_id)
+        source = project.source(binding_source(source_id))
         if role == 'value' and source.kind in {'record_id','identifier','text','timestamp'} and query.get('measurement') != 'record_count':
             raise ValueError('Identifiers and text cannot be aggregated numerically.')
-    binary = [project.source(roles[r]) for r in ('ground_truth','prediction','alternative_reference') if r in roles]
+    for role in query.get("positive_classes", {}):
+        binding = roles.get(role)
+        if not isinstance(binding, str) or binding == "lunit_findings" or project.source(binding).kind != "label":
+            raise ValueError(f"query.positive_classes.{role}: choose a stored binary label.")
+    binary = [project.source(binding_source(roles[r])) for r in ('ground_truth','prediction','alternative_reference') if r in roles]
     meanings = []
     for source in binary:
         config = settings.get(source.field)
@@ -91,5 +122,5 @@ def validate_bindings(widget, project):
     if len(set(meanings)) > 1:
         raise ValueError('Outcome meanings and positive classes must match.')
     if query.get('measurement') == 'duration_summary':
-        if any(project.source(s).unit != 'seconds' for s in roles.values()):
+        if any(project.source(binding_source(s)).unit != 'seconds' for s in roles.values()):
             raise ValueError('Duration summaries require seconds.')

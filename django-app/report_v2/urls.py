@@ -71,6 +71,7 @@ urlpatterns += [
 urlpatterns += [
     path("<defid:slug>/snapshot/", exports.create_snapshot, name="snapshot"),
     path("<defid:slug>/print/<str:snap_token>/", exports.print_view, name="print"),
+    path("<defid:slug>/pdf/<str:snap_token>/", exports.print_view, {"download": True}, name="pdf"),
 ]
 
 # --- APPEND-ONLY (Task 18): snapshot-based legacy-style HTML email -------------------

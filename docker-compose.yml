@@ -57,6 +57,7 @@ services:
       - django-media:/app/media
       - django-staticfiles:/app/staticfiles
       - django-audit-artifacts:/app/audit_artifacts
+      - django-report-definitions:/app/private_data/report_v2_definitions
       - parser-socket:/run/primer-parser:ro
     depends_on:
       parser:
@@ -221,4 +222,5 @@ volumes:
   django-media:
   django-staticfiles:
   django-audit-artifacts:
+  django-report-definitions:
   postgres-data:

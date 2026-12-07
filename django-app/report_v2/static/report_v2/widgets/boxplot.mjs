@@ -140,6 +140,8 @@ export function render(container, payload, options) {
     }
     container.appendChild(table);
     container.setAttribute("role", "img");
-    container.setAttribute("aria-label", "Box plot, " + groups.length + " groups, whiskers are observed values within 1.5*IQR fences, outliers plotted");
+    const whiskers = payload.whisker_rule === "p5_p95"
+        ? "whiskers at the 5th and 95th percentiles" : "whiskers are observed values within 1.5*IQR fences";
+    container.setAttribute("aria-label", "Box plot, " + groups.length + " groups, " + whiskers + ", outliers plotted");
     return chartLifecycle(instance, built);
 }

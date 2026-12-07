@@ -50,6 +50,7 @@
                     <img src="{{ w.image_cid }}" alt="Chart: {{ w.title }}"
                          style="width:100%;border:1px solid #d5dde5;display:block;margin:0 0 8px;">
                     {% endif %}
+                    {% if w.rule_caption %}<p style="font-size:12px;color:#52606d;margin:0 0 8px;">{{ w.rule_caption }}</p>{% endif %}
                     {% if w.rows_note %}<p style="font-size:12px;color:#52606d;margin:0 0 8px;">{{ w.rows_note }}</p>{% endif %}
                     {% if w.image_cid %}
                     {% elif w.type == "value" %}

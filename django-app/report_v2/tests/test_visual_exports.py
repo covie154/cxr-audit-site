@@ -80,3 +80,30 @@ class VisualExportTests(SimpleTestCase):
         self.assertNotIn("denominator", html)
         self.assertEqual(vm["widgets"][0]["rows_note"], "")
         self.assertEqual(vm["widgets"][0]["tables"][0]["kind"], "summary")
+
+    def test_pdf_keeps_all_period_charts_and_long_table_rows(self):
+        import tempfile
+        from pathlib import Path
+        from io import BytesIO
+        from pypdf import PdfReader
+        from agent_api.pdf import render_pdf
+
+        payload = {"series": [{"group": "Studies", "category": "SYNTH", "value": 3}]}
+        doc = {"title": "SYNTH period PDF", "slug": "synthetic", "version": "synthetic@r1", "project_id": "prime", "widgets": [
+            {"widget_id": "periods", "title": "SYNTH period charts", "type": "bar", "layout": {"width": 6, "height": 5},
+             "payload": {"time_groups": [{"label": label, "payload": payload} for label in ["SYNTH January", "SYNTH February", "SYNTH March", "SYNTH April", "SYNTH May"]]}},
+            {"widget_id": "table", "title": "SYNTH long table", "type": "table", "layout": {"width": 12, "height": 5},
+             "payload": {"rows": [{"study": f"SYNTH row {i}", "value": i} for i in range(65)]}}]}
+        html = render_to_string("report_v2/print.html", {"print": _print_view_model(doc), "download_pdf": True})
+        content = render_pdf(html, widgets=True)
+        reader = PdfReader(BytesIO(content))
+        text = "".join(page.extract_text() for page in reader.pages)
+        self.assertGreaterEqual(sum(len(page.images) for page in reader.pages), 5)
+        self.assertIn("SYNTH May", text)
+        self.assertIn("SYNTH row 64", text)
+        self.assertLess(text.index("SYNTH May"), text.index("SYNTH long table"))
+        for page in reader.pages:
+            self.assertLess(float(page.mediabox.width), float(page.mediabox.height))
+        evidence = Path(tempfile.gettempdir()) / "primer-export-evidence"
+        evidence.mkdir(exist_ok=True)
+        (evidence / "periods-portrait.pdf").write_bytes(content)

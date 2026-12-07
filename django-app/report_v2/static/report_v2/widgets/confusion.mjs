@@ -33,7 +33,8 @@ export function render(container, payload, options) {
         container.appendChild(el("p", "widget-empty", "No matching records in this window."));
         return instance;
     }
-    const percent = opts.display === "percent";
+    const display = matrix.matrix_display;
+    const percent = display ? display.normalization !== "count" : opts.display === "percent";
     const cells = matrix.cells || [];
     const maximum = Math.max(0, ...classes.flatMap((_, i) => classes.map((_, j) => cellAt(cells, i, j))));
     const classLabel = (value) => classes.length === 2 && classes.map(String).join(",") === "0,1" ? (String(value) === "0" ? "Negative" : "Positive") : String(value);
@@ -62,8 +63,9 @@ export function render(container, payload, options) {
             td.setAttribute("data-row-class", String(classes[i]));
             td.setAttribute("data-col-class", String(classes[j]));
             if (percent) {
-                if (rowTotal !== null && rowTotal > 0) {
-                    td.textContent = formatValue(cell / rowTotal, "rate[0,1]");
+                const rate = display ? display.cells[i][j] : rowTotal > 0 ? cell / rowTotal : null;
+                if (rate !== null) {
+                    td.textContent = formatValue(rate, "rate[0,1]");
                     td.setAttribute("data-normalised", "value");
                 } else {
                     td.textContent = "unavailable";

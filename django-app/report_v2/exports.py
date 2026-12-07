@@ -142,6 +142,9 @@ def _freeze_widgets(layout, plan, project_id, *, request=None):
             payload = {"widget_id": widget.get("id"), "error": str(exc)}
         except Exception as exc:  # fault isolation: one frame must not kill the export
             payload = {"widget_id": widget.get("id"), "error": str(exc)}
+        measurement = (widget.get("query") or {}).get("measurement")
+        if measurement == "study_list" and widget.get("export") != "full" and not payload.get("error"):
+            payload = _study_list_summary(payload)
         frozen_widgets.append(
             {
                 "widget_id": widget.get("id"),
@@ -162,6 +165,18 @@ def _freeze_widgets(layout, plan, project_id, *, request=None):
             }
         )
     return frozen_widgets
+
+
+def _study_list_summary(payload):
+    summary = {key: value for key, value in payload.items() if key not in {"rows", "result_set", "pagination"}}
+    if payload.get("time_groups"):
+        summary["time_groups"] = [{**group, "payload": _study_list_summary(group["payload"])}
+                                  for group in payload["time_groups"]]
+    summary["rows"] = [{"n": (payload.get("aggregates") or {}).get("n", 0)}]
+    summary["result_set"] = {"fields": [{"id": "n", "label": "Studies", "type": "number", "unit": "count"}]}
+    summary["pagination"] = None
+    summary["summary_only"] = True
+    return summary
 
 
 def default_document(project_id, slug):
@@ -287,6 +302,7 @@ def create_snapshot(request, slug: str):
             "status": "ok",
             "token": token,
             "print_url": reverse("report_v2:print", args=[slug, token]),
+            "pdf_url": reverse("report_v2:pdf", args=[slug, token]),
             "expires_in": snapshots.DEFAULT_SNAPSHOT_TTL,
         },
         status=201,
@@ -298,8 +314,8 @@ def create_snapshot(request, slug: str):
 # ---------------------------------------------------------------------------
 @login_required
 @require_GET
-def print_view(request, slug: str, snap_token: str):
-    """Render print-ready HTML from the frozen snapshot (no re-evaluation, no ORM)."""
+def print_view(request, slug: str, snap_token: str, download: bool = False):
+    """Preview or download the frozen snapshot without re-evaluating study data."""
     try:
         document = snapshots.load_snapshot(
             snap_token, user_id=request.user.pk, project_id=_PROJECT_ID, slug=slug
@@ -314,6 +330,20 @@ def print_view(request, slug: str, snap_token: str):
 
     if document.get("kind") != _SNAPSHOT_KIND:
         return HttpResponse("snapshot token failed to verify", status=403, content_type="text/plain")
+
+    if download:
+        from agent_api.auth import APIError
+        from agent_api.pdf import report_pdf
+
+        try:
+            content = report_pdf(_PROJECT_ID, slug, document=document)
+        except APIError as exc:
+            return JsonResponse({"error": "The PDF could not be generated. Please retry.",
+                                 "status": exc.code}, status=exc.status)
+        response = HttpResponse(content, content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="{slug}.pdf"'
+        response["Cache-Control"] = "private, no-store"
+        return response
 
     return render(
         request,
@@ -406,12 +436,16 @@ def _widget_tables(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     aggregates = payload.get("aggregates") or {}
     matrix = aggregates.get("matrix")
     if isinstance(matrix, Mapping) and chart.get("cells"):
-        classes = [str(c) for c in chart.get("classes") or []]
-        cells = chart["cells"]
+        display = chart.get("matrix_display") or {}
+        classes = [str(c) for c in display.get("classes") or chart.get("classes") or []]
+        cells = display.get("cells", chart["cells"])
+        percent = display.get("normalization") in {"row_percent", "column_percent"}
         totals = chart.get("row_totals") or [None] * len(cells)
         rows = []
         for i, gt_class in enumerate(classes):
-            row = [gt_class] + [_fmt(cells[i][j]) for j in range(len(classes))]
+            row = [gt_class] + [
+                f"{value * 100:.1f}%" if percent and value is not None else _fmt(value) for value in cells[i]
+            ]
             row.append(_fmt(totals[i]))
             rows.append(row)
         tables.append(_table(
@@ -432,7 +466,17 @@ def _widget_tables(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
             [[str(k), _fmt(v)] for k, v in aggregates.items()],
         ))
 
-    if isinstance(payload.get("rows"), list) and payload["rows"]:
+    result_set = payload.get("result_set") or {}
+    result_rows = payload.get("rows") or result_set.get("rows")
+    if result_set.get("fields") and result_rows:
+        fields = result_set["fields"]
+        case_list = (payload.get("versions") or {}).get("measurement_id") == "study_list" and not payload.get("summary_only")
+        row_kind = "cases" if case_list else "summary"
+        tables.append(_table(payload.get("caption") or "Result",
+                             [field["label"] for field in fields],
+                             [[_fmt(row.get(field["id"])) for field in fields] for row in result_rows],
+                             kind=row_kind))
+    if not result_set and isinstance(payload.get("rows"), list) and payload["rows"]:
         columns: list[str] = []
         for row in payload["rows"]:
             for key in row:
@@ -517,7 +561,8 @@ def _print_view_model(document: Mapping[str, Any]) -> dict[str, Any]:
                 "timezone": dates.get("timezone") or "",
                 "coverage": _display_dates(dates.get("coverage_note") or ""),
                 "measurement": widget.get("measurement") or versions.get("measurement_id") or "",
-                "policy": (versions.get("policy_ref") or "—") + ("; " + payload["caption"] if payload.get("lunit_thresholds") else ""),
+                "rule_caption": payload.get("caption") if payload.get("prediction_rule") or payload.get("lunit_thresholds") else "",
+                "policy": (versions.get("policy_ref") or "—") + ("; " + payload["caption"] if payload.get("lunit_thresholds") or payload.get("prediction_rule") else ""),
                 "tables": [] if error else _widget_tables(payload),
             }
         )
@@ -635,18 +680,21 @@ def _email_view_model(document: Mapping[str, Any], cid_map: Mapping[str, str]) -
             for period in payload.get("time_groups") or [{"label": "", "payload": payload}]:
                 result = period["payload"]
                 matrix = {"label": _display_dates(period["label"])}
+                display = result.get("matrix_display") or {}
                 classes = result.get("classes") or []
-                cells = result.get("cells") or []
-                maximum = max([value for row in cells for value in row] or [0])
-                labels = ["Negative", "Positive"] if list(map(str, classes)) == ["0", "1"] else list(map(str, classes))
+                cells = display.get("cells", result.get("cells") or [])
+                percent = display.get("normalization") in {"row_percent", "column_percent"}
+                maximum = max([value for row in cells for value in row if value is not None] or [0])
+                labels = display.get("classes") or (["Negative", "Positive"] if list(map(str, classes)) == ["0", "1"] else list(map(str, classes)))
                 matrix["matrix_labels"] = labels
                 matrix["matrix_rows"] = []
                 for label, row in zip(labels, cells):
                     values = []
                     for value in row:
-                        intensity = value / maximum if maximum else 0
+                        intensity = value / maximum if maximum and value is not None else 0
                         rgb = [round(start + (end - start) * intensity) for start, end in zip([231,245,236], [0,100,65])]
-                        values.append({"value": value, "background": ",".join(map(str, rgb)),
+                        cell_value = f"{value * 100:.1f}%" if percent and value is not None else _fmt(value) if value is None else value
+                        values.append({"value": cell_value, "background": ",".join(map(str, rgb)),
                                        "color": "#fff" if intensity > .55 else "#123c2d"})
                     matrix["matrix_rows"].append({"label": label, "cells": values})
                 accuracy = result.get("accuracy") or {}
@@ -655,7 +703,7 @@ def _email_view_model(document: Mapping[str, Any], cid_map: Mapping[str, str]) -
         tables = widget["tables"]
         if widget["image_cid"]:
             tables = []
-        if widget["type"] == "table" and payload.get("pagination") is None and widget["measurement"] in {
+        if not payload.get("result_set") and widget["type"] == "table" and payload.get("pagination") is None and widget["measurement"] in {
             "classification_summary", "reference_agreement", "paired_reference_comparison", "duration_summary",
             "record_count", "label_count",
         }:
@@ -724,6 +772,8 @@ def _email_text(vm: Mapping[str, Any], note: str, sender: str) -> str:
             lines.append(f"  {widget['window']} · {widget['applied_line']}")
             if widget["image_cid"]:
                 lines.append("  The chart is attached as an image.")
+            if widget.get("rule_caption"):
+                lines.append(f"  {widget['rule_caption']}")
             if widget["rows_note"]:
                 lines.append(f"  {widget['rows_note']}")
             for table in widget["tables"]:

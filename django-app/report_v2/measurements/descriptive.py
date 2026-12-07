@@ -160,7 +160,7 @@ def _quantile(sorted_vals: list, p: float) -> float:
     return sorted_vals[idx]
 
 
-def _is_valid_duration(value: object) -> bool:
+def _is_valid_duration(value: object, *, allow_negative=False) -> bool:
     """True for a real, finite, non-negative duration; flags/garbage are rejected."""
     if isinstance(value, bool):  # bool is an Integral -- but it is a flag, not a duration
         return False
@@ -172,10 +172,11 @@ def _is_valid_duration(value: object) -> bool:
         return False
     if not isfinite(numeric):
         return False
-    return numeric >= 0
+    return allow_negative or numeric >= 0
 
 
-def duration_summary(values: object, *, documented_quantile_method: str = QUANTILE_METHOD) -> DurationSummary:
+def duration_summary(values: object, *, documented_quantile_method: str = QUANTILE_METHOD,
+                     allow_negative: bool = False) -> DurationSummary:
     """Summarise durations with the single, mandatory quantile convention.
 
     ``documented_quantile_method`` is a guardrail: the numbers are ALWAYS computed
@@ -195,7 +196,7 @@ def duration_summary(values: object, *, documented_quantile_method: str = QUANTI
         if value is None:
             excluded_missing += 1
             continue
-        if _is_valid_duration(value):
+        if _is_valid_duration(value, allow_negative=allow_negative):
             valid.append(value)
         else:
             excluded_invalid += 1

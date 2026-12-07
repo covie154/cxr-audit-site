@@ -19,7 +19,7 @@
     {# Task 17/18: freeze the current widget states server-side, then print or email. #}
     {# report.js blocks the request until every pending widget update has settled. #}
     <p class="report-v2-exportbar">
-        <button type="button" class="btn btn-primary" data-action="print">Print / Save as PDF</button>
+        <button type="button" class="btn btn-primary" data-action="print">Download PDF</button>
         <button type="button" class="btn btn-secondary" data-action="email">Email report</button>
         {% if is_admin %}
         <a class="btn btn-secondary" href="{{ editor_url }}" data-role="edit-layout">Edit report</a>

@@ -54,7 +54,7 @@ COPY templates/ templates/
 COPY static/ static/
 
 # Create directories for data that will be volume-mounted
-RUN mkdir -p /app/db /app/media /app/staticfiles /app/audit_artifacts /app/private_data
+RUN mkdir -p /app/db /app/media /app/staticfiles /app/audit_artifacts /app/private_data/report_v2_definitions
 
 # Create non-root user and grant ownership of writable directories.
 # A writable home is provided because `su` sets HOME=/home/appuser from

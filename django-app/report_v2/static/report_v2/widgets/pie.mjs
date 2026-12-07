@@ -1,3 +1,4 @@
+import { renderDataset } from "./dataset.mjs";
 /*
  * Pie / donut widget renderer: mutually exclusive category counts drawn as a share chart, with a
  * full accessible alternative table. Shares the chart lifecycle contract with bar/line; ignores
@@ -26,6 +27,7 @@ function collectCategories(payload) {
 }
 
 export function render(container, payload, options) {
+    if (payload && payload.encoding && payload.result_set) { return renderDataset("pie", container, payload, options); }
     clearContainer(container);
     const instance = { type: "pie", container, disposed: false, resize() {}, dispose() {} };
     if (payload && payload.error) {

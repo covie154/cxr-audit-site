@@ -39,6 +39,7 @@ from .definitions.repository import (
 from .projects.base import ProjectCatalogError, UnknownSourceError
 from .measurements.predictions import _classify_policy_prediction, PolicyEvaluationError
 from .projects.prime import get_project_definition
+from .thresholds import source_id as binding_source
 
 __all__ = [
     "PublishedNotFoundError",
@@ -201,11 +202,15 @@ def _event_date(value: object) -> object:
 
 def _map_inputs(row: dict[str, Any], study: Any, inputs: dict[str, Any], measurement: str | None, project: Any) -> None:
     """Bind each declared widget ``query.inputs`` role to a physical ``CXRStudy`` value on ``row``."""
-    for role, source_id in (inputs or {}).items():
+    for role, binding in (inputs or {}).items():
+        source_id = binding_source(binding)
         try:
             physical = project.source(str(source_id)).field
         except UnknownSourceError as exc:
             raise AdapterError(f"widget input {source_id!r} is not a known {project.project_id} source") from exc
+        if role == "prediction" and isinstance(binding, dict):
+            row[physical] = getattr(study, physical, None)
+            continue
         if role in ("ground_truth", "prediction", "alternative_reference"):
             try:
                 source_kind = project.source(str(source_id)).kind
@@ -223,7 +228,7 @@ def _map_inputs(row: dict[str, Any], study: Any, inputs: dict[str, Any], measure
         elif role == "category":
             row["category"] = value
         elif role == "value":
-            if measurement == "duration_summary":
+            if measurement in {"duration_summary", "numeric_distribution"}:
                 row["duration_seconds"] = _as_float(value)
             else:
                 row[physical] = value
@@ -234,7 +239,8 @@ def _map_inputs(row: dict[str, Any], study: Any, inputs: dict[str, Any], measure
 def score_bound_columns(layout_widget, project) -> tuple:
     """Physical columns of every ``query.inputs`` binding whose source is score-kind (sorted)."""
     cols = []
-    for source_id in ((layout_widget or {}).get("query", {}) or {}).get("inputs", {}).values():
+    for binding in ((layout_widget or {}).get("query", {}) or {}).get("inputs", {}).values():
+        source_id = binding_source(binding)
         try:
             source = project.source(str(source_id))
         except Exception:
@@ -301,6 +307,10 @@ def fetch_project_rows(
             row["event_date"] = event
 
         _map_inputs(row, study, inputs, measurement, project)
+        for measure in query.get("measures", []):
+            if "source" in measure:
+                field = project.source(measure["source"]).field
+                row[field] = getattr(study, field, None)
         if "lunit_findings" in inputs.values():
             try:
                 findings = {name: getattr(study, name, None) for name in policy.findings}

@@ -9,7 +9,7 @@ from report_v2.tests.test_browser_layout import _Server, _PW_LAUNCH_OK, sync_pla
 
 @unittest.skipUnless(_PW_LAUNCH_OK, "playwright/chromium unavailable")
 class BrowserExportTests(unittest.TestCase):
-    def test_loaded_report_opens_charts_in_new_tab_and_captures_email(self):
+    def test_loaded_report_downloads_portrait_pdf_and_preserves_preview_and_email(self):
         with tempfile.TemporaryDirectory(prefix="rv2-exports-") as scratch:
             server = _Server(Path(scratch))
             try:
@@ -44,10 +44,30 @@ class BrowserExportTests(unittest.TestCase):
                         expected_charts = page.locator("canvas").count()
                         self.assertEqual(expected_charts, 4, page.locator(".widget-error, .widget-summary").all_text_contents())
                         started = time.monotonic()
-                        with page.expect_popup() as opened:
+                        with page.expect_response("**/snapshot/") as frozen, page.expect_download(timeout=60000) as downloading:
                             page.locator('[data-action="print"]').click()
-                        printed = opened.value
-                        printed.wait_for_url("**/print/**")
+                        snapshot = frozen.value.json()
+                        download = downloading.value
+                        self.assertIsNone(download.failure())
+                        self.assertEqual(download.suggested_filename, "showcase.pdf")
+                        evidence = Path(tempfile.gettempdir()) / "primer-export-evidence"
+                        evidence.mkdir(exist_ok=True)
+                        pdf_path = evidence / "showcase-portrait.pdf"
+                        download.save_as(pdf_path)
+                        from io import BytesIO
+                        from pypdf import PdfReader
+                        reader = PdfReader(BytesIO(pdf_path.read_bytes()))
+                        self.assertGreater(len(reader.pages), 1)
+                        for pdf_page in reader.pages:
+                            self.assertAlmostEqual(float(pdf_page.mediabox.width), 595.28, delta=1)
+                            self.assertAlmostEqual(float(pdf_page.mediabox.height), 841.89, delta=1)
+                        self.assertGreaterEqual(sum(len(pdf_page.images) for pdf_page in reader.pages), expected_charts)
+                        pdf_text = "".join(pdf_page.extract_text() for pdf_page in reader.pages)
+                        self.assertNotIn("\u2014", pdf_text)
+                        self.assertIn("Prediction", pdf_text)
+                        self.assertEqual(len(context.pages), 1)
+                        printed = context.new_page()
+                        printed.goto(server.base + snapshot["print_url"], wait_until="networkidle")
                         printed.wait_for_function("document.documentElement.dataset.printReady === 'true'")
                         print("Loaded-report export ready in", round(time.monotonic() - started, 2), "seconds (2,000 synthetic studies)")
                         self.assertEqual(page.url, report_url)
@@ -61,6 +81,20 @@ class BrowserExportTests(unittest.TestCase):
                         self.assertTrue(printed.locator('[data-type="confusion_matrix"] .widget-confusion').is_visible())
                         self.assertEqual(printed.locator('[data-export-fallback]:visible').count(), 0)
                         printed.wait_for_function("Array.from(document.querySelectorAll('canvas')).every(x => x.clientHeight > 120 && x.clientWidth < innerWidth)")
+                        printed.set_viewport_size({"width": 794, "height": 1123})
+                        printed.wait_for_timeout(200)
+                        overflowing = printed.evaluate("""() => Array.from(document.querySelectorAll('canvas')).filter(canvas => {
+                            const plot = canvas.getBoundingClientRect();
+                            const card = canvas.closest('[data-print-widget]');
+                            const bounds = card.getBoundingClientRect();
+                            const style = getComputedStyle(card);
+                            return plot.right > bounds.right - parseFloat(style.paddingRight) + 1
+                                || plot.left < bounds.left + parseFloat(style.paddingLeft) - 1;
+                        }).map(canvas => canvas.closest('[data-print-widget]').dataset.printWidget)""")
+                        self.assertEqual(overflowing, [])
+                        self.assertTrue(printed.evaluate("""() => Array.from(document.querySelectorAll('[_echarts_instance_]')).every(plot =>
+                            Math.abs(window.echarts.getInstanceByDom(plot).getWidth() - plot.clientWidth) < 2)"""))
+                        self.assertFalse(printed.evaluate("document.body.innerText.includes('\u2014')"))
                         # Capture the actual outbound body, then let the isolated locmem backend send it.
                         pending_email = []
                         page.route("**/email/", lambda route: pending_email.append(route))

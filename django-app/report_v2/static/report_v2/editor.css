@@ -107,3 +107,11 @@
 .visual-text { flex: 1; min-height: 0; overflow: auto; margin: 0; }
 @container (height < 180px) { .visual-icon, .visual-card > .editor-help { display: none; } }
 @container (height >= 180px) { .visual-card:not([data-type="heading"]):not([data-type="divider"]) > .visual-card-actions { top: calc(50% + 52px); bottom: auto; } }
+
+.card-options-dialog [role="tablist"] { display: flex; gap: 0.5rem; margin-block: 0.75rem; }
+.card-options-dialog [role="tab"][aria-selected="true"] { text-decoration: underline; font-weight: bold; }
+.card-options-dialog textarea[name="card_yaml"] { width: 100%; font-family: monospace; }
+.card-options-dialog [role="tabpanel"][hidden] { display: none; }
+
+.card-analysis-row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin-block: 0.75rem; }
+.card-options-dialog [hidden] { display: none; }

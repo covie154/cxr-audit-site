@@ -379,11 +379,29 @@ def _evaluate(
         rows = data.fetch_project_rows(_PROJECT_ID, layout_widget=widget)
     from .field_semantics import widget_project
     project = widget_project(widget) if 'field_semantics' in widget.get('query', {}) else get_project_definition()
-    rows = [dict(row) for row in rows]
+    raw_rows = rows
+    rows = [dict(row) for row in raw_rows]
+    from .thresholds import apply_scalar_rule, scalar_rule
+    scalar = scalar_rule(widget.get("query") or {}, project)
+    if scalar:
+        column = project.source(scalar["source"]).field
+        for row in rows:
+            row["pred_label"] = apply_scalar_rule(row.get(column), scalar)
+    query = widget.get("query") or {}
+    for role, positive in query.get("positive_classes", {}).items():
+        key = {"ground_truth": "gt_label", "prediction": "pred_label"}.get(role)
+        if key is None:
+            key = project.source(query["inputs"][role]).field
+        for row in rows:
+            if row.get(key) in (0, 1):
+                row[key] = int(row[key] == positive)
     dimensions = project.dimensions
     for row in rows:
         for name, dimension in dimensions.items():
             row[name] = dimension.group_value(row.get(name, row.get(dimension.field)))
+    fixed_filters = (widget.get("query") or {}).get("fixed_filters", {})
+    for row in rows:
+        row["eligible"] = row.get("eligible", True) and all(row.get(key) in values for key, values in fixed_filters.items())
     group_options = {}
     for name in (widget.get("controls") or {}).get("compare_by") or ():
         dimension = project.dimension(name)
@@ -408,11 +426,14 @@ def _evaluate(
         grouping = [comparison] if comparison else None
     display = widget.get("type")
     buckets = (widget.get("bucket") or ("week" if display == "line" else None)) if time_grouping is None else (time_grouping or None)
+    if widget.get("display", {}).get("chart"):
+        buckets = None
     ci_registry = {"positive_predictive_value"} if (widget.get("ci") or {}).get("enabled") else None
     policy = (widget.get("query") or {}).get("threshold_policy")
     is_table = display == "table"
     is_summary_table = is_table and (widget.get("query") or {}).get("measurement") in {
-        "classification_summary", "reference_agreement", "paired_reference_comparison", "duration_summary"
+        "classification_summary", "reference_agreement", "paired_reference_comparison", "duration_summary",
+        "grouped_summary", "cross_tab",
     } or (is_table and bool(grouping) and (widget.get("query") or {}).get("measurement") in {"record_count", "label_count"})
     result = evaluate(
         request=request,
@@ -430,13 +451,78 @@ def _evaluate(
         widgets=specs,
         include_rows=is_table,
         widget_inputs=dict((widget.get("query") or {}).get("inputs") or {}),
+        tabular_widget=widget,
     )
     payload = result.to_dict()
+    display_config = widget.get("display", {})
+    if display_config.get("chart"):
+        from .measurements.tabular import DATE_DIMENSIONS, date_dimension
+        from .dates import bucket_range
+        encoding = display_config["chart"]
+        if display == "pie":
+            measure_id = encoding["y"][0]
+            if any(row[measure_id] is not None and row[measure_id] < 0 for row in payload["result_set"]["rows"]):
+                raise OverrideRejectedError("Pie charts require nonnegative values for every category.")
+        payload["encoding"] = encoding
+        x = encoding["x"]
+        dates = payload["dates"]
+        if x in DATE_DIMENSIONS and dates["window_start"] and dates["window_end"]:
+            periods = bucket_range(start_date=parse_date_literal(dates["window_start"]),
+                                   end_date=parse_date_literal(dates["window_end"]), size=x)
+            if len(periods) > 1000:
+                raise OverrideRejectedError("The chart exceeds 1,000 calendar periods. Narrow the population.")
+            payload["result_set"]["axes"] = {x: [date_dimension(period.period_start, x) for period in periods]}
+    if display == "table" and payload.get("result_set") and display_config.get("columns"):
+        field_map = {field["id"]: field for field in payload["result_set"]["fields"]}
+        fields = []
+        for column in display_config["columns"]:
+            field = {**field_map[column["id"]], **{key: value for key, value in column.items() if key != "unit"}}
+            if column.get("unit"):
+                field["unit_label"] = column["unit"]
+            fields.append(field)
+        payload["result_set"]["fields"] = fields
+        payload["rows"] = [{field["id"]: row.get(field["id"]) for field in fields} for row in payload["rows"]]
+    chart_options = widget.get("options") or {}
+    if display == "confusion_matrix" and payload.get("cells"):
+        mode = chart_options.get("normalization", "count")
+        cells = payload["cells"]
+        if mode == "count":
+            display_cells = cells
+        else:
+            totals = (list(map(sum, cells)) if mode == "row_percent"
+                      else [sum(column) for column in zip(*cells)])
+            display_cells = [[count / totals[i if mode == "row_percent" else j]
+                              if totals[i if mode == "row_percent" else j] else None
+                              for j, count in enumerate(row)] for i, row in enumerate(cells)]
+        classes = payload["classes"]
+        payload["matrix_display"] = {
+            "normalization": mode, "cells": display_cells,
+            "classes": ["Negative", "Positive"] if classes == ["0", "1"] else classes,
+        }
+    y_axis = {axis_key: chart_options[key] for axis_key, key in (("min", "y_min"), ("max", "y_max")) if key in chart_options}
+    if y_axis:
+        payload["y_axis"] = y_axis
     from .thresholds import threshold_metadata, threshold_caption
     thresholds = threshold_metadata(widget.get("query") or {}, project)
     if thresholds:
-        payload["lunit_thresholds"] = thresholds
+        payload["prediction_rule" if scalar else "lunit_thresholds"] = thresholds
         payload["caption"] = " ".join(filter(None, [payload.get("caption"), threshold_caption(thresholds)]))
+    measurement = query.get("measurement")
+    if scalar and (measurement not in {"grouped_summary", "study_list"} or
+                   query.get("study_list") in {"false_positives", "false_negatives"}):
+        counts = payload["counts"]
+        payload["pair_counts"] = {
+            "eligible": counts["matching"], "evaluated": counts["eligible"],
+            "excluded": counts["excluded_incomplete"],
+        }
+        pair_counts = payload["pair_counts"]
+        payload["caption"] += (
+            f" {pair_counts['eligible']} eligible, {pair_counts['evaluated']} evaluated, "
+            f"{pair_counts['excluded']} excluded."
+        )
+    if is_table and scalar and widget.get("columns") and not payload.get("result_set"):
+        headers = list(grouping or ()) + list(widget["columns"])
+        payload["rows"] = [{key: row.get(key) for key in headers} for row in payload["rows"]]
     payload["group_options"] = group_options
     if is_summary_table:
         # Group cardinality is already bounded to 100; show every summary group together.
@@ -463,7 +549,7 @@ def _evaluate(
         payload["time_groups"] = []
         for bucket in periods:
             period_payload = _evaluate(
-                layout, {**widget, "bucket": None}, rows=rows, selected_rows=selected_rows,
+                layout, {**widget, "bucket": None}, rows=raw_rows, selected_rows=selected_rows,
                 date_override={"start": bucket["start_date"], "end": bucket["end_date"]},
                 filters=filters, comparison=comparison, grouping=grouping, page=page,
             )
@@ -535,6 +621,8 @@ def _csv_links(slug, version, widget, payload):
                         "date_from": dates["window_start"], "date_to": dates["window_end"]})
     kinds = [("full", "Download CSV")]
     measurement = (widget.get("query") or {}).get("measurement")
+    if measurement == "study_list" and widget.get("export") == "summary":
+        kinds = [("full", "Download summary CSV")]
     if measurement in ("false_negatives", "false_positives"):
         kinds = [(measurement, "Download cases CSV")]
     return [{"url": reverse("report_v2:csv", args=[slug, kind]) + "?" + params, "label": label}
@@ -875,7 +963,7 @@ def report_csv(request, slug: str, kind: str):
             filters=filters,
             comparison=None,
             grouping=None,
-            page=1,
+            page=0,
             rows=rows,
             selected_rows=scoped_rows,
         )
@@ -885,6 +973,19 @@ def report_csv(request, slug: str, kind: str):
     # (l) select the rows to emit, reading every statistic off the already-computed payload.
     columns = _CSV_COLUMNS[kind]
     selected_rows = [dict(row, study_date=row.get("event_date")) for row in scoped_rows]
+    if kind == "full" and (payload.get("result_set") or payload.get("prediction_rule") and measurement == "classification_summary"):
+        if measurement == "study_list" and widget_def.get("export") != "full":
+            columns, selected_rows = ("n",), [payload["aggregates"]]
+        else:
+            result = payload.get("result_set") or {}
+            selected_rows = payload.get("rows") or result.get("rows") or []
+            columns = [field["id"] for field in result.get("fields", [])] or list(widget_def.get("columns") or
+                       dict.fromkeys(key for row in selected_rows for key in row))
+    if kind == "full" and payload.get("matrix_display") and payload.get("prediction_rule"):
+        matrix = payload["matrix_display"]
+        columns = ["Reference / Prediction", *matrix["classes"]]
+        selected_rows = [dict(zip(columns, [label, *values]))
+                         for label, values in zip(matrix["classes"], matrix["cells"])]
     if kind != "full":
         result = fn_fp_cases(
             [row.get("gt_label") for row in selected_rows],
@@ -928,6 +1029,10 @@ def report_csv(request, slug: str, kind: str):
         f"# lunit_thresholds={json.dumps(payload.get('lunit_thresholds'), sort_keys=True)}",
         f"# kind={kind}",
     ]
+    if payload.get("caption") and (payload.get("prediction_rule") or payload.get("result_set")):
+        trailer.extend([f"# {payload['caption']}"])
+    if payload.get("prediction_rule"):
+        trailer.append(f"# prediction_rule={json.dumps(payload['prediction_rule'], sort_keys=True)}")
     for line in trailer:
         writer.writerow([line])
 

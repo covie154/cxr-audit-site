@@ -1,4 +1,5 @@
-import { matchUnit, formatValue, groupColor, formatDateText } from "./format.mjs";
+import { renderDataset } from "./dataset.mjs";
+import { matchUnit, formatValue, groupColor, formatDateText, formatBucketTick } from "./format.mjs";
 import { el, clearContainer, chartLifecycle, buildChart } from "./registry.mjs";
 
 const PREFERRED = ["value", "mean", "median", "sensitivity", "specificity", "positive_predictive_value"];
@@ -59,6 +60,7 @@ function buildA11y(container, series, labels, spine, units) {
 }
 
 export function render(container, payload, options) {
+    if (payload && payload.encoding && payload.result_set) { return renderDataset("line", container, payload, options); }
     clearContainer(container);
     const instance = { type: "line", container, disposed: false, resize() {}, dispose() {} };
     if (payload && payload.error) {
@@ -126,8 +128,8 @@ export function render(container, payload, options) {
         color: series.map((entry) => groupColor(entry.name)),
         legend: { type: "scroll", bottom: 0, data: series.map((entry) => entry.name) },
         grid: { top: 20, bottom: 48, left: 24, right: 40, containLabel: true },
-        xAxis: { type: "category", data: labels, boundaryGap: false, axisLabel: { hideOverlap: true, formatter: label => String(label).split("/")[0] } },
-        yAxis: { type: "value", scale: true },
+        xAxis: { type: "category", data: spine.map(formatBucketTick), boundaryGap: false, axisLabel: { hideOverlap: true } },
+        yAxis: { type: "value", scale: true, ...payload?.y_axis },
         series: series.map((entry) => {
             const config = { name: entry.name, type: "line", data: entry.data, color: groupColor(entry.name), connectNulls: false, symbol: "circle", showSymbol: true };
             if (entry.markLine) { config.markLine = entry.markLine; }

@@ -429,8 +429,8 @@ import './widgets/boot.mjs';
 
     // -- print / email exports (Tasks 17 + 18) ----------------------------------------------
     // Blocks the export while any widget update is pending, then freezes the *server-side*
-    // evaluation of every widget under the current selections. The print button opens the
-    // print view; the email modal sends a legacy-style HTML email off the same snapshot.
+    // evaluation of every widget under the current selections. The PDF button downloads
+    // the frozen report; the email modal sends a legacy-style HTML email off the same snapshot.
     // The snapshot is export state only; nothing here writes it back into widget state.
     const printButton = document.querySelector('[data-action="print"]');
     const printStatus = document.querySelector('[data-role="print-status"]');
@@ -461,27 +461,8 @@ import './widgets/boot.mjs';
         return entry;
     });
 
-    const setPrintStatus = (text, href) => {
-        if (!printStatus) { return; }
-        while (printStatus.firstChild) { printStatus.removeChild(printStatus.firstChild); }
-        if (href) {
-            const link = el('a');
-            link.href = href;
-            link.target = '_blank';
-            link.rel = 'noopener';
-            link.textContent = text;
-            printStatus.append(link);
-        } else {
-            printStatus.textContent = text || '';
-        }
-    };
-
-    const openPrintView = (printUrl, opened) => {
-        if (opened && !opened.closed) {
-            opened.location.replace(printUrl);
-        } else {
-            setPrintStatus('Open the print view here.', printUrl);
-        }
+    const setPrintStatus = (text) => {
+        if (printStatus) { printStatus.textContent = text || ''; }
     };
 
     // Shared freeze: resolves {print_url, token} once every widget update has settled.
@@ -529,27 +510,30 @@ import './widgets/boot.mjs';
     if (printButton) {
         printButton.addEventListener('click', () => {
             printButton.disabled = true;
-            setPrintStatus('Preparing report…');
-            // Reserve the tab during user activation; async window.open can be blocked.
-            let opened = null;
-            try {
-                opened = window.open('about:blank', '_blank');
-                if (opened) {
-                    opened.opener = null;
-                    opened.document.title = 'Preparing report';
-                    opened.document.body.textContent = 'Preparing report…';
-                }
-            } catch (error) { /* The completed export still offers a direct link. */ }
+            setPrintStatus('Preparing PDF…');
             postSnapshot(() => { setPrintStatus('Waiting for pending widget updates…'); },
-                () => { setPrintStatus('Preparing report…'); })
-                .then((payload) => {
-                    setPrintStatus('');
-                    openPrintView(payload.print_url, opened);
+                () => { setPrintStatus('Preparing PDF…'); })
+                .then((payload) => window.fetch(payload.pdf_url, { credentials: 'same-origin' }))
+                .then((response) => {
+                    if (!response.ok || !(response.headers.get('Content-Type') || '').includes('application/pdf')) {
+                        return response.json().catch(() => ({})).then((body) => {
+                            throw new Error(body.error || 'Could not download the PDF. Reload the report and try again.');
+                        });
+                    }
+                    return response.blob();
                 })
-                .catch((error) => {
-                    if (opened && !opened.closed) { opened.close(); }
-                    setPrintStatus(error.message || String(error));
+                .then((blob) => {
+                    const url = window.URL.createObjectURL(blob);
+                    const link = el('a');
+                    link.href = url;
+                    link.download = (root.dataset.slug || 'report') + '.pdf';
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+                    setPrintStatus('PDF downloaded.');
                 })
+                .catch((error) => { setPrintStatus(error.message || String(error)); })
                 .finally(() => { printButton.disabled = false; });
         });
     }

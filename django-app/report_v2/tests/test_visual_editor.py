@@ -14,6 +14,7 @@ from django.template.loader import render_to_string
 from report_v2 import admin_views, views, exports
 from report_v2.definitions import visual
 from report_v2.definitions.loader import DefinitionError, load_report_definition
+from report_v2.definitions.validation import DisplayValidationError
 from report_v2.tests.test_editor import VALID_YAML, _SETTINGS
 
 
@@ -74,6 +75,24 @@ class VisualEditorTests(SimpleTestCase):
         with self.assertRaises(ValueError): self.operation('edit', card=card)
         card['query']['measurement'] = 'record_count'; card['ci'] = {'enabled': True, 'method': 'wilson'}
         with self.assertRaises(ValueError): self.operation('edit', card=card)
+
+    def test_chart_y_axis_bounds_round_trip_into_the_render_payload(self):
+        card = load_report_definition(VALID_YAML)['sections'][0]['widgets'][0]
+        card.update(type='line', bucket='month', options={'y_min': 0}, query={
+            'measurement': 'balanced_accuracy',
+            'inputs': {'prediction': 'lunit_findings', 'ground_truth': 'llm_abnormal'},
+            'threshold_policy': 'lunit-defaults@1',
+        })
+        text, document = self.operation('edit', card=card)
+        saved = load_report_definition(text)['sections'][0]['widgets'][1]
+        self.assertEqual(saved['options'], {'y_min': 0})
+        self.assertEqual(views._evaluate(document, saved, rows=[])['y_axis'], {'min': 0})
+        card['options'] = {'y_min': 1, 'y_max': 1}
+        with self.assertRaisesRegex(DisplayValidationError, 'minimum must be less'):
+            self.operation('edit', card=card)
+        card['options'] = {'y_max': 10**309}
+        with self.assertRaisesRegex(DisplayValidationError, 'bounds must be finite'):
+            self.operation('edit', card=card)
 
     def test_static_cards_never_fetch_rows_and_outputs_escape_text(self):
         card = {'id': 'note', 'title': 'Note', 'type': 'text', 'text': '<script>alert(1)</script>\nNext line', 'layout': {'width': 12, 'height': 2}}

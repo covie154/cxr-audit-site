@@ -143,7 +143,11 @@
 .print-main { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:16px; align-items:start; }
 .print-widget { min-width:0; margin:0; border-radius:12px; padding:20px; }
 .print-widget[data-type="heading"], .print-widget[data-type="divider"], .print-widget[data-type="text"] { grid-column:span 12 !important; border:0; padding:8px 0; }
-[data-export-mount] { min-width:0; display:flex; flex-direction:column; }
+.print-widget, .print-widget * { box-sizing:border-box; }
+[data-export-mount], .print-widget .widget-period, .print-widget .widget-mount { min-width:0; max-width:100%; width:100%; }
+[data-export-mount] { display:flex; flex-direction:column; }
+.print-widget canvas { max-width:100%; }
+.print-widget { overflow-wrap:anywhere; }
 .print-widget[data-type="value"] [data-export-mount] { height:100px; }
 .print-widget .widget-chart { height:100%; min-height:0; }
 .print-widget[data-type="line"] [data-export-mount],
@@ -160,8 +164,18 @@
 .print-widget:not([data-type="confusion_matrix"]) .widget-a11y { display:block; position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 [hidden] { display:none !important; }
 @media print {
-    @page { size:A4 landscape; margin:12mm; }
-    .print-body { width:270mm; }
+    @page { size:A4 portrait; margin:12mm; }
+    .print-body { width:186mm; max-width:100%; box-sizing:border-box; }
+    .print-main { display:block; }
+    .print-widget { margin:0 0 12px; padding:14px; }
+    .print-widget[data-type="value"] [data-export-mount] { height:80px; }
+    .print-widget [data-export-mount]:has(.widget-period) { height:auto; }
+    .print-widget[data-type="confusion_matrix"] [data-export-mount]:has(.widget-period) { container-type:normal; }
+    .print-widget .widget-period > .widget-chart { height:240px; flex:none; }
+    .print-widget .widget-period { break-inside:avoid; }
+    .print-widget .widget-period + .widget-period { margin-top:12px; }
+    .print-widget:has(.widget-period) { break-inside:auto; page-break-inside:auto; }
+    .print-widget h2 { break-after:avoid; }
     .print-widget { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
     .print-widget[data-type="table"] { break-inside:auto; }
     tr { break-inside:avoid; }
@@ -169,6 +183,7 @@
 
 .print-widget[data-type="value"] [data-export-mount]:has(.widget-period) { height:auto; }
 
+@media print { @page automated { size:A4 landscape; } .automated-pdf { page:automated; } }
 .automated-pdf { width:auto; }
 .automated-pdf .print-main { display:block; }
 .automated-pdf .print-widget { margin:14px 0; }

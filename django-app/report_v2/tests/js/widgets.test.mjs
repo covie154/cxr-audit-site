@@ -186,7 +186,7 @@ test("line: weekly buckets with a mid-window gap stay null and connectNulls fals
     assert.equal(instance.type, "line");
     const option = lastRecord();
     assert.equal(option.series.length, 2);
-    assert.deepEqual(option.xAxis.data, ["W1", "W2", "W3"]);
+    assert.deepEqual(option.xAxis.data, ["1 Jun 2026", "8 Jun 2026", "15 Jun 2026"]);
     assert.equal(option.xAxis.type, "category");
     assert.equal(option.series[0].connectNulls, false);
     assert.deepEqual(option.series[0].data, [0.8, null, 0.8]);
@@ -194,6 +194,26 @@ test("line: weekly buckets with a mid-window gap stay null and connectNulls fals
     assert.ok(findByClass(container, "widget-alt-table"));
     assert.equal(container.getAttribute("role"), "img");
     assert.ok(typeof container.getAttribute("aria-label") === "string");
+});
+
+test("time chart ticks include the month and line and bar render configured bounds", () => {
+    const payload = weeklyBucketPayload();
+    payload.buckets = [
+        { index: 0, size: "week", period_start: "2026-01-26", label: "2026-01-26/2026-02-01" },
+        { index: 1, size: "week", period_start: "2026-02-02", label: "2026-02-02/2026-02-08" },
+        { index: 2, size: "week", period_start: "2026-02-09", label: "2026-02-09/2026-02-15" },
+    ];
+    payload.y_axis = { min: 0, max: 1 };
+    for (const type of ["line", "bar"]) {
+        render(type, makeContainer(), payload);
+        const option = lastRecord();
+        assert.deepEqual(option.xAxis.data, ["26 Jan 2026", "2 Feb 2026", "9 Feb 2026"]);
+        assert.equal(option.yAxis.min, 0);
+        assert.equal(option.yAxis.max, 1);
+    }
+    payload.buckets[0] = { index: 0, size: "month", period_start: "2026-01-01", label: "January" };
+    render("line", makeContainer(), payload);
+    assert.equal(lastRecord().xAxis.data[0], "Jan 2026");
 });
 
 test("bar: grouped bars, deterministic colors, unit-filtered benchmarks", () => {

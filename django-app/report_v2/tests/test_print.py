@@ -451,6 +451,66 @@ class PrintFlowTests(TestCase):
         self.assertContains(printed, "window D-7")
 
 
+    def test_pdf_download_uses_frozen_state_without_reading_rows(self):
+        self._patch_seam()
+        self.flow.publish("t13report")
+        client = self._login(self.normal)
+        snapshot = self._create_snapshot(client, "t13report", state_by_widget={
+            "v1": {"date": {"relative": "D-7"}, "filters": {"site": ["SYNTH-SITE-A"]}}})
+        self.assertEqual(snapshot.status_code, 201, snapshot.content[:200])
+        with mock.patch("report_v2.data.fetch_project_rows", side_effect=AssertionError("PDF must be frozen")), \
+             mock.patch("agent_api.pdf.render_pdf", return_value=b"%PDF-synthetic") as renderer:
+            response = client.get(snapshot.json()["pdf_url"])
+        self.assertEqual(response.status_code, 200, response.content[:200])
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(response["Content-Disposition"], 'attachment; filename="t13report.pdf"')
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        html = renderer.call_args.args[0]
+        self.assertTrue(renderer.call_args.kwargs["widgets"])
+        self.assertIn("window D-7", html)
+        self.assertIn("SYNTH-SITE-A", html)
+        self.assertIn("/static/report_v2/print.mjs", html)
+        self.assertNotIn("Routine report", html)
+        self.assertNotIn("\u2014", html)
+        self.assertNotIn("data-print-button", html)
+
+    def test_pdf_snapshot_requires_login_owner_scope_valid_token_and_unexpired_snapshot(self):
+        self._patch_seam()
+        self.flow.publish("t13report")
+        client = self._login(self.normal)
+        snapshot = self._create_snapshot(client, "t13report").json()
+        url = snapshot["pdf_url"]
+        with mock.patch("agent_api.pdf.report_pdf") as renderer:
+            self.assertEqual(Client(SERVER_NAME="localhost").get(url).status_code, 302)
+            self.assertEqual(self._login(self.stranger).get(url).status_code, 403)
+            self.assertEqual(client.get(url.replace("t13report", "another-report")).status_code, 403)
+            self.assertEqual(client.get(url.rstrip("/") + "broken/").status_code, 403)
+            with mock.patch("report_v2.snapshots.load_snapshot", side_effect=snapshots.SnapshotExpiredError("Regenerate the PDF")):
+                self.assertEqual(client.get(url).status_code, 410)
+            renderer.assert_not_called()
+
+    def test_pdf_render_errors_and_busy_capacity_release_reservation(self):
+        from agent_api.auth import APIError
+        from agent_api.models import PDFReservation
+        from django.utils import timezone
+        from datetime import timedelta
+        import uuid
+
+        self._patch_seam()
+        self.flow.publish("t13report")
+        client = self._login(self.normal)
+        url = self._create_snapshot(client, "t13report").json()["pdf_url"]
+        with mock.patch("agent_api.pdf.render_pdf", side_effect=APIError("pdf_render_failed", 502)):
+            response = client.get(url)
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json()["status"], "pdf_render_failed")
+        self.assertIsNone(PDFReservation.objects.get(pk=1).token)
+        PDFReservation.objects.update(token=uuid.uuid4(), expires_at=timezone.now() + timedelta(seconds=90))
+        with mock.patch("agent_api.pdf.render_pdf") as renderer:
+            self.assertEqual(client.get(url).status_code, 429)
+            renderer.assert_not_called()
+
+
 def signing_dumps(payload: str) -> str:
     """A correctly signed context token for a *foreign* binding (salt reused on purpose)."""
     from django.core import signing

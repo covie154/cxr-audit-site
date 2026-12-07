@@ -9,6 +9,7 @@ callers. It does NOT touch Django, the ORM, DB, the web tier, or any report_v2 r
 from __future__ import annotations
 
 import math
+import sys
 from typing import Any, Mapping, Optional
 
 __all__ = [
@@ -245,7 +246,40 @@ def validate_display(
 
     widgets = config.get("widgets") or [w for section in config.get("sections", []) for w in section["widgets"]] or [config]
     for widget in widgets:
+        options = widget.get("options") or {}
+        bounds = [options[key] for key in ("y_min", "y_max") if key in options]
+        if bounds:
+            if widget.get("type") not in {"line", "bar"}:
+                raise DisplayValidationError("Y-axis bounds apply only to line and bar charts.")
+            if any(not -sys.float_info.max <= bound <= sys.float_info.max for bound in bounds):
+                raise DisplayValidationError("Y-axis bounds must be finite.")
+            if len(bounds) == 2 and bounds[0] >= bounds[1]:
+                raise DisplayValidationError("The Y-axis minimum must be less than the maximum.")
         widget_query = widget.get("query") or {}
+        if (widget.get("display") or
+                any(key in widget_query for key in ("group_by", "measures", "fixed_filters", "cross_tab", "study_list")) or
+                widget_query.get("measurement") in {"grouped_summary", "cross_tab", "study_list", "numeric_distribution"}):
+            from ..field_semantics import widget_project
+            from ..measurements.tabular import validate
+            from ..projects.base import ProjectCatalogError
+            try:
+                validate(widget, widget_project(widget))
+            except (ValueError, ProjectCatalogError) as exc:
+                raise DisplayValidationError(str(exc)) from exc
+        if widget_query.get("positive_classes"):
+            from ..field_semantics import validate_bindings, widget_project
+            from ..projects.base import ProjectCatalogError
+            try:
+                validate_bindings(widget, widget_project(widget))
+            except (ValueError, ProjectCatalogError) as exc:
+                raise DisplayValidationError(str(exc)) from exc
+        if isinstance((widget_query.get("inputs") or {}).get("prediction"), Mapping):
+            from ..field_semantics import widget_project
+            from ..thresholds import scalar_rule
+            try:
+                scalar_rule(widget_query, widget_project(widget))
+            except ValueError as exc:
+                raise DisplayValidationError(str(exc)) from exc
         if "lunit_thresholds" in widget_query:
             from ..projects.prime import get_project_definition
             from ..projects.base import ProjectCatalogError

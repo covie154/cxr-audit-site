@@ -21,8 +21,9 @@ export function render(container, payload, options) {
         return instance;
     }
     const units = (payload && payload.units) || {};
-    const columns = [];
-    for (const row of rows) {
+    const meta = new Map(((payload.result_set || {}).fields || []).map((field) => [field.id, field]));
+    const columns = Array.from(meta.keys());
+    for (const row of meta.size ? [] : rows) {
         if (!row || typeof row !== "object") { continue; }
         for (const key of Object.keys(row)) { if (!columns.includes(key)) { columns.push(key); } }
     }
@@ -33,7 +34,11 @@ export function render(container, payload, options) {
     table.appendChild(caption);
     const head = el("thead", "widget-thead");
     const headRow = el("tr", "widget-head-row");
-    for (const key of columns) { headRow.appendChild(el("th", "widget-th", key.replaceAll("_", " "))); }
+    for (const key of columns) {
+        const field = meta.get(key);
+        const label = field?.label || key.replaceAll("_", " ");
+        headRow.appendChild(el("th", "widget-th", field?.unit_label ? label + " (" + field.unit_label + ")" : label));
+    }
     head.appendChild(headRow);
     table.appendChild(head);
     const body = el("tbody", "widget-tbody");
@@ -41,7 +46,17 @@ export function render(container, payload, options) {
         const tr = el("tr", payload.overall_row && index === rows.length - 1 ? "widget-tr overall-row" : "widget-tr");
         for (const key of columns) {
             const value = row && typeof row === "object" ? row[key] : null;
-            tr.appendChild(el("td", "widget-td", cellText(value, units[key])));
+            const field = meta.get(key), unit = field?.unit || units[key];
+            let display = cellText(value, unit);
+            if (typeof value === "number" && field?.precision !== undefined) {
+                const percent = unit === "rate[0,1]";
+                display = (percent ? value * 100 : value).toFixed(field.precision) + (percent ? "%" : "");
+            }
+            const cell = el("td", "widget-td", display);
+            if ((value === null || value === undefined) && field?.type === "number") {
+                cell.title = field.missing_reason || "No value for this group or denominator.";
+            }
+            tr.appendChild(cell);
         }
         body.appendChild(tr);
     }

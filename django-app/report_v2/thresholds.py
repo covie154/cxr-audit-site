@@ -7,6 +7,54 @@ from math import isfinite
 from collections.abc import Mapping
 
 
+def source_id(binding):
+    return binding["source"] if isinstance(binding, Mapping) else binding
+
+
+def scalar_rule(query, project):
+    binding = query.get("inputs", {}).get("prediction")
+    if not isinstance(binding, Mapping):
+        return None
+    path = "query.inputs.prediction"
+    if query.get("threshold_policy") or query.get("lunit_thresholds"):
+        raise ValueError(f"{path}: a scalar rule cannot also use a threshold policy.")
+    measurement = project.measurements.get(query.get("measurement"))
+    if measurement is None or (measurement.inputs.get("prediction") or measurement.optional_inputs.get("prediction")) != "label":
+        raise ValueError(f"{path}: this measurement does not accept a binary prediction.")
+    for role in ("ground_truth", "alternative_reference"):
+        reference = query.get("inputs", {}).get(role)
+        if reference is None and role not in measurement.inputs:
+            continue
+        label = project.sources.get(reference)
+        if label is None or label.kind != "label":
+            raise ValueError(f"query.inputs.{role}: choose a registered label.")
+    source = project.sources.get(binding["source"])
+    if source is None or source.kind != "score" or source.valid_range is None:
+        raise ValueError(f"{path}.source: choose a registered score with a valid range.")
+    rule = binding["transform"]
+    if source.unit != "0-100" or rule.get("unit", source.unit) != source.unit:
+        raise ValueError(f"{path}.transform.unit: score units are incompatible with the threshold.")
+    low, high = source.valid_range
+    value = rule["value"]
+    if type(value) not in (int, float) or not low <= value <= high:
+        raise ValueError(f"{path}.transform.value: choose a finite cutoff from {low:g} to {high:g}.")
+    return {"source": source.source_id, "label": source.label, "unit": source.unit,
+            "operator": rule["operator"], "value": value}
+
+
+def apply_scalar_rule(value, rule):
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        score = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    if not isfinite(score):
+        return None
+    cutoff = rule["value"]
+    return int(score >= cutoff if rule["operator"] == "gte" else score > cutoff)
+
+
 def configure_policy(policy, settings=None):
     if settings is None:
         return policy
@@ -37,6 +85,9 @@ def widget_policy(query, project):
 
 
 def threshold_metadata(query, project):
+    rule = scalar_rule(query, project)
+    if rule is not None:
+        return rule
     if "lunit_findings" not in query.get("inputs", {}).values():
         return None
     policy = widget_policy(query, project)
@@ -45,5 +96,8 @@ def threshold_metadata(query, project):
 
 
 def threshold_caption(metadata):
+    if "source" in metadata:
+        operator = "\u2265" if metadata["operator"] == "gte" else ">"
+        return f"Prediction positive when {metadata['label']} {operator} {metadata['value']:g} ({metadata['unit']})."
     return "Lunit positive if any included finding exceeds its cutoff: " + "; ".join(
         f"{finding.replace('_', ' ')} > {value:g}" for finding, value in metadata["findings"].items()) + "."

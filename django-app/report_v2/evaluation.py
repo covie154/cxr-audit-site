@@ -49,6 +49,8 @@ caller and every row is a :class:`collections.abc.Mapping`.
 
 from __future__ import annotations
 
+from .thresholds import source_id as binding_source
+
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import date, datetime
@@ -230,6 +232,7 @@ SUPPORTED_MEASUREMENTS = frozenset(
         "sensitivity",
         "specificity",
         "balanced_accuracy",
+        "grouped_summary", "cross_tab", "study_list", "numeric_distribution",
         "classification_summary",
         "reference_agreement",
         "paired_reference_comparison",
@@ -509,20 +512,42 @@ def _measure_fnfp(rows: Sequence[Mapping], ctx: dict) -> tuple[dict, dict]:
 
 
 def _measure_duration(rows: Sequence[Mapping], ctx: dict) -> tuple[dict, dict]:
+    generic = ctx.get("measurement_id") == "numeric_distribution"
+    source = ctx["project"].source(ctx["inputs"]["value"]) if generic else None
+    unit = source.unit if source else "seconds"
+    allow_negative = source is not None and source.kind != "duration"
+    whiskers = ctx.get("whiskers", "tukey")
+
+    def summarize(values):
+        summary = _snapshot(duration_summary(values, allow_negative=allow_negative))
+        if whiskers == "p5_p95" and summary["n"]:
+            from .measurements.descriptive import _is_valid_duration
+            low, high = summary["p5"], summary["p95"]
+            summary["lower_whisker"], summary["upper_whisker"] = low, high
+            summary["outliers"] = sorted(
+                value for value in values
+                if _is_valid_duration(value, allow_negative=allow_negative) and not low <= value <= high
+            )
+        return summary
+
     values = [row.get("duration_seconds") for row in rows]
-    snap = _snapshot(duration_summary(values))
+    snap = summarize(values)
     chart: dict[str, Any] = {}
     if ctx.get("display") == "boxplot":
-        grouping = ctx.get("grouping") or ()
+        chart["whisker_rule"] = whiskers
+        grouping = ctx.get("analysis_group_by") or ctx.get("grouping") or ()
         if not grouping:
-            chart["summaries"] = [{"name": "values", "unit": "seconds", "summary": snap}]
+            chart["summaries"] = [{"name": "values", "unit": unit, "summary": snap}]
         else:
             chart["summaries"] = []
             for sig, sub in _partition_by_grouping(rows, grouping):
                 sub_vals = [r.get("duration_seconds") for r in sub]
                 chart["summaries"].append(
-                    {"name": sig, "unit": "seconds", "summary": _snapshot(duration_summary(sub_vals))}
+                    {"name": sig, "unit": unit, "summary": summarize(sub_vals)}
                 )
+    if generic:
+        chart["caption"] = f"Distribution of {source.label}" + (f" ({unit})." if unit else ".")
+        return {"distribution": snap}, {"chart": chart, "units": {"value": unit} if unit else {}}
     return {"duration": snap}, {"chart": chart}
 
 
@@ -557,7 +582,7 @@ def _score_columns_from_inputs(ctx: dict) -> tuple[str, ...]:
     cols: list[str] = []
     for source_id in (ctx.get("inputs") or {}).values():
         try:
-            source = ctx["project"].source(str(source_id))
+            source = ctx["project"].source(binding_source(source_id))
         except Exception:
             continue
         if getattr(source, "kind", None) == "score" and source.field not in cols:
@@ -572,7 +597,7 @@ def _bound_column(ctx: dict, role: str, default: Any = None) -> Any:
     if sid is None:
         return default
     try:
-        return ctx["project"].source(str(sid)).field
+        return ctx["project"].source(binding_source(sid)).field
     except Exception:
         raise UnknownMeasurementError(
             f"cannot resolve role {role!r} from source {sid!r}"
@@ -584,7 +609,7 @@ def _comparison(ctx: dict) -> dict:
     inputs = ctx.get("inputs") or {}
     result: dict[str, Any] = {
         "reference": inputs.get("ground_truth"),
-        "prediction": inputs.get("prediction"),
+        "prediction": binding_source(inputs.get("prediction")),
     }
     alt = inputs.get("alternative_reference")
     if alt is not None:
@@ -927,6 +952,9 @@ def _measure_paired_reference_comparison(rows: Sequence[Mapping], ctx: dict) -> 
     extra_rows: tuple[Mapping, ...] = ({
         "n": n, "b": result.b, "c": result.c, "p_value": result.p_value,
     },)
+    if ctx.get("named_discordance"):
+        extra_rows = ({"n": n, "matches_a_only": result.b, "matches_b_only": result.c, "p_value": result.p_value},)
+        units.update({"matches_a_only": "count", "matches_b_only": "count"})
     return aggregates, {"rows": extra_rows, "units": units, "chart": chart}
 
 
@@ -1278,6 +1306,7 @@ def evaluate(
     include_rows: bool = False,
     widget_inputs: Optional[Mapping] = None,
     selected_rows: list | None = None,
+    tabular_widget: Mapping | None = None,
 ) -> ResultPayload:
     """Run the frozen eight-step widget pipeline and publish a :class:`ResultPayload`.
 
@@ -1321,10 +1350,15 @@ def evaluate(
     # ---- 3. D capture (needs the full picture; done before the window which depends on D) -
     #  capture_anchor derives D from the latest complete, eligible candidate; a newer
     #  incomplete candidate does not advance it. Different measurements -> possibly different D.
+    scalar_prediction = isinstance((widget_inputs or {}).get("prediction"), Mapping)
+    preset = (tabular_widget or {}).get("query", {}).get("study_list")
+    completeness_measurement = preset if measurement_id == "study_list" and preset in {
+        "false_positives", "false_negatives",
+    } else measurement_id
     candidates = [
         {
             "event_date": _row_date(row),
-            "complete": _row_complete(row, measurement_id),
+            "complete": scalar_prediction or _row_complete(row, completeness_measurement),
             "eligible": _row_eligible(row) and not _row_is_foreign(row),
         }
         for row in rows
@@ -1342,7 +1376,7 @@ def evaluate(
         and _row_eligible(row)
         and _passes_filters(row, request.filter_overrides)
     ]
-    subgroup_latest = _max_date(filtered_candidates, measurement_id)
+    subgroup_latest = _max_date(filtered_candidates, completeness_measurement)
 
     # ---- 4. widget window: resolve the inclusive [start, end] ending at D ----------------
     user_request: dict[str, Any] = {}
@@ -1401,7 +1435,7 @@ def evaluate(
     matching = len(matching_rows)
     eligible_rows: list[Mapping] = []
     for row in matching_rows:
-        if not _row_complete(row, measurement_id):
+        if not _row_complete(row, completeness_measurement):
             reasons["missing_required"] += 1
             continue
         eligible_rows.append(row)
@@ -1454,16 +1488,34 @@ def evaluate(
             {"inputs": dict(widget_inputs or {}), "project": project}
         ),
         "display": widget.display,
+        "measurement_id": measurement_id,
+        "whiskers": (tabular_widget or {}).get("options", {}).get("whiskers", "tukey"),
+        "analysis_group_by": (tabular_widget or {}).get("query", {}).get("group_by"),
+        "named_discordance": bool((tabular_widget or {}).get("query", {}).get("named_discordance")),
     }
 
     # ---- 8. measurement: call report_v2.measurements ---------------------------------------
-    if measurement_id not in _MEASUREMENT_DISPATCH:
-        raise UnknownMeasurementError(f"no dispatcher for measurement {measurement_id!r}")
     called_modules.append(f"report_v2.measurements ({measurement_id})")
-    aggregates, extra = (_MEASUREMENT_DISPATCH[measurement_id](eligible_rows, ctx)
-                         if eligible_rows else ({}, {}))
-    handler = _MEASUREMENT_DISPATCH[measurement_id]
-    if group_keys and widget.display == "value":
+    handler = _MEASUREMENT_DISPATCH.get(measurement_id)
+    if measurement_id == "numeric_distribution":
+        handler = _measure_duration
+    if measurement_id == "classification_summary" and widget.display == "confusion_matrix":
+        handler = _MEASUREMENT_DISPATCH["confusion_matrix"]
+    if measurement_id in {"grouped_summary", "cross_tab", "study_list"}:
+        from .measurements.tabular import study_list, summarize
+        if not tabular_widget:
+            raise UnknownMeasurementError("A typed result requires a card definition.")
+        if measurement_id == "study_list":
+            aggregates, extra = study_list(eligible_rows, tabular_widget, project)
+        else:
+            aggregates, extra = summarize(eligible_rows, tabular_widget["query"], project, tabular_widget.get("display", {}))
+    elif handler is None:
+        raise UnknownMeasurementError(f"no dispatcher for measurement {measurement_id!r}")
+    else:
+        aggregates, extra = (handler(eligible_rows, ctx)
+                             if eligible_rows or scalar_prediction and measurement_id == "classification_summary"
+                             else ({}, {}))
+    if handler and group_keys and widget.display == "value":
         grouped_values = []
         for label, subgroup in _partition_by_grouping(eligible_rows, group_keys):
             values, _ = handler(subgroup, {**ctx, "grouping": ()})

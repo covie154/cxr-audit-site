@@ -158,6 +158,7 @@ class Source:
     label: str = ""
     description: str = ""
     nullable: bool = True
+    valid_range: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
