@@ -638,6 +638,16 @@ def _semantic_policy_problems(data, label):
 # ---------------------------------------------------------------------------
 # Load-and-validate entry points
 # ---------------------------------------------------------------------------
+def normalize_card_window(card):
+    """Canonicalize relative window tokens before validating a card."""
+    window = card.get("window") if isinstance(card, dict) else None
+    if isinstance(window, dict):
+        for bound in ("start", "end"):
+            token = window.get(bound)
+            if isinstance(token, str) and re.fullmatch(_RELATIVE_TOKEN, token, re.IGNORECASE):
+                window[bound] = token.upper()
+
+
 def load_report_definition(text, *, source="<report-definition>", **limits):
     """Parse a report definition string, validate it structurally and semantically, return the dict.
 
@@ -645,6 +655,13 @@ def load_report_definition(text, *, source="<report-definition>", **limits):
     full deterministic ``errors`` list. Pure: never writes to disk.
     """
     data = parse_strict_yaml(text, source=source, **limits)
+    if isinstance(data, dict):
+        sections = data.get("sections")
+        for section in [data, *(sections if isinstance(sections, list) else ())]:
+            cards = section.get("widgets") if isinstance(section, dict) else None
+            if isinstance(cards, list):
+                for card in cards:
+                    normalize_card_window(card)
     problems = validate_against_report_schema(data, source=source)
     if problems:
         _raise_first_schema(problems)

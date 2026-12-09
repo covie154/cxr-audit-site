@@ -520,15 +520,15 @@ def _evaluate(
             f" {pair_counts['eligible']} eligible, {pair_counts['evaluated']} evaluated, "
             f"{pair_counts['excluded']} excluded."
         )
-    if is_table and scalar and widget.get("columns") and not payload.get("result_set"):
-        headers = list(grouping or ()) + list(widget["columns"])
-        payload["rows"] = [{key: row.get(key) for key in headers} for row in payload["rows"]]
+    if is_table and widget.get("columns") and not payload.get("result_set"):
+        headers = list(dict.fromkeys([*(grouping or ()), *widget["columns"]]))
+        payload["rows"] = [{key: row[key] for key in headers if key in row} for row in payload["rows"]]
     payload["group_options"] = group_options
     if is_summary_table:
         # Group cardinality is already bounded to 100; show every summary group together.
         payload["pagination"] = None
     elif is_table:
-        all_rows = list(result.rows)
+        all_rows = payload["rows"]
         # Page zero is internal: retain rows for the bounded navigation cache.
         page_rows = all_rows if page == 0 else all_rows[(page - 1) * _SERVER_PAGE_SIZE : page * _SERVER_PAGE_SIZE]
         payload["rows"] = page_rows

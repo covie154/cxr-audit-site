@@ -484,6 +484,10 @@ class BrowserLayoutTests(unittest.TestCase):
         self.assertEqual(payload['status'], 'ok')
         self.assertEqual(payload['dates']['window_start'], '2026-01-01')
         self.assertEqual(payload['dates']['window_end'], anchor)
+        start = frame.locator('[data-date="start"]')
+        start.fill("m-6")
+        start.press("Tab")
+        self.assertEqual(start.input_value(), "M-6")
         self._shot('date-controls-picker-1440.png', full_page=True)
 
     def test_charts_fit_available_height(self):

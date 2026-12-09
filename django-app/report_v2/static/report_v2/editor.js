@@ -328,7 +328,7 @@
   }
 
   function selectEditorTab(tab) {
-    root.querySelectorAll('[role="tab"]').forEach(function (item) {
+    root.querySelectorAll('[data-action="editor-tab"]').forEach(function (item) {
       var selected = item === tab;
       item.setAttribute("aria-selected", String(selected));
       item.tabIndex = selected ? 0 : -1;
@@ -337,9 +337,9 @@
   }
 
   root.addEventListener("keydown", function (event) {
-    var tab = event.target.closest('[role="tab"]');
+    var tab = event.target.closest('[data-action="editor-tab"]');
     if (!tab) { return; }
-    var tabs = Array.from(root.querySelectorAll('[role="tab"]'));
+    var tabs = Array.from(root.querySelectorAll('[data-action="editor-tab"]'));
     var index = tabs.indexOf(tab);
     if (event.key === "ArrowRight") { index = (index + 1) % tabs.length; }
     else if (event.key === "ArrowLeft") { index = (index + tabs.length - 1) % tabs.length; }

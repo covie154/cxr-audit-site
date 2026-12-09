@@ -59,9 +59,9 @@
 <dialog class="editor-dialog card-options-dialog" data-role="card-options" aria-labelledby="cardOptionsTitle">
     <form data-role="card-options-form" novalidate>
         <header class="editor-header"><h2 id="cardOptionsTitle">Edit card</h2><button type="button" class="btn btn-outline" data-visual-action="cancel">Cancel</button></header>
-        <div role="tablist" aria-label="Card editor" data-role="card-tabs">
-            <button id="card-visual-tab" type="button" role="tab" aria-selected="true" aria-controls="card-visual-panel">Visual</button>
-            <button id="card-yaml-tab" type="button" role="tab" aria-selected="false" aria-controls="card-yaml-panel" tabindex="-1">Card YAML</button>
+        <div class="editor-tabs" role="tablist" aria-label="Card editor" data-role="card-tabs">
+            <button class="editor-tab" id="card-visual-tab" type="button" role="tab" aria-selected="true" aria-controls="card-visual-panel">Visual</button>
+            <button class="editor-tab" id="card-yaml-tab" type="button" role="tab" aria-selected="false" aria-controls="card-yaml-panel" tabindex="-1">Card YAML</button>
         </div>
         <div id="card-visual-panel" role="tabpanel" aria-labelledby="card-visual-tab">
         <fieldset><legend>1. Content and display</legend>

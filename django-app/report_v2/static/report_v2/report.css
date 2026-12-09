@@ -66,11 +66,9 @@
 /* Compact value cards and screen-reader alternatives for charts. */
 .widget-primary-value { margin: 12px 0; font-size: clamp(1.75rem, 2.3vw, 3rem); white-space: nowrap; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .widget-frame:not([data-type="confusion_matrix"]) .widget-a11y { display: block; position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.widget-frame[data-widget-id="site_metrics"] .widget-table { table-layout: fixed; min-width: 1080px; }
-.widget-frame[data-widget-id="site_metrics"] .widget-table th,
-.widget-frame[data-widget-id="site_metrics"] .widget-table td { padding: 10px 6px; text-align: center; overflow-wrap: normal; }
-.widget-frame[data-widget-id="site_metrics"] .widget-table th { white-space: normal; }
-.widget-frame[data-widget-id="site_metrics"] .widget-table caption { text-align: left; margin-bottom: 12px; }
+.widget-frame[data-measurement="classification_summary"] .widget-body { scrollbar-gutter: stable; }
+.widget-frame[data-measurement="classification_summary"] .widget-table { table-layout: fixed; }
+.widget-frame[data-measurement="classification_summary"] .widget-table:has(thead th:nth-child(7)) { min-width: 52rem; }
 
 .widget-more[hidden] { display: none; }
 

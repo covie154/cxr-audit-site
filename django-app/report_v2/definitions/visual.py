@@ -8,7 +8,7 @@ import yaml
 
 from .loader import (
     load_report_definition, flat_report_definition, parse_strict_yaml,
-    load_schema, validate_calendar_dates,
+    load_schema, normalize_card_window, validate_calendar_dates,
 )
 from jsonschema import Draft202012Validator
 from .validation import validate_display, DisplayValidationError
@@ -161,6 +161,7 @@ def load_card_yaml(text, widget_id):
 
 
 def validate_card_structure(card):
+    normalize_card_window(card)
     properties = load_schema("report")["properties"]
     schema = properties["sections"]["items"]["properties"]["widgets"]["items"]
     errors = sorted(Draft202012Validator(schema).iter_errors(card), key=lambda error: error.json_path)

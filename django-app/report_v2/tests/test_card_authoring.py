@@ -53,6 +53,33 @@ class CardAuthoringTests(SimpleTestCase):
             email = exports._email_view_model(snapshot, {})
             self.assertIn("80", exports._email_text(email, "", "Test"))
 
+    def test_saved_label_table_columns_control_grouped_rows(self):
+        card, doc = setup_card("classification_summary", {
+            "ground_truth": "llm_abnormal", "prediction": "manual_abnormal",
+        })
+        card["controls"]["compare_by"] = ["site"]
+        card["default_compare_by"] = "site"
+        changed = {**card, "columns": ["specificity", "n"]}
+        serialized, layout = visual.transform(yaml.safe_dump(doc), {
+            "action": "edit", "section_id": "canvas", "widget_id": card["id"], "card": changed,
+        })
+        saved = views._layout_widgets(visual.project_document(serialized))[card["id"]]
+        rows = [{"event_date": "2026-06-30", "site": name, "gt_label": 0, "pred_label": 0}
+                for name in ("A", "B")]
+        default_rows = views._evaluate(layout, card, rows=rows)["rows"]
+        self.assertIn("predicted_negative_fraction", default_rows[0])
+        selected_rows = views._evaluate(layout, saved, rows=rows)["rows"]
+        self.assertEqual(list(selected_rows[0]), ["site", "specificity", "n"])
+        self.assertEqual(selected_rows[-1], {"site": "Overall", "specificity": 1, "n": 2})
+
+    def test_relative_windows_are_canonicalized_in_report_and_card_yaml(self):
+        card, doc = setup_card("classification_summary", self.scalar())
+        card["window"] = {"start": "m-6", "end": "d"}
+        expected = {"start": "M-6", "end": "D"}
+        report = visual.project_document(yaml.safe_dump(doc))
+        self.assertEqual(views._layout_widgets(report)[card["id"]]["window"], expected)
+        self.assertEqual(visual.load_card_yaml(yaml.safe_dump(card), card["id"])["window"], expected)
+
     def test_rejects_incompatible_scalar_settings(self):
         for transform in ({"value": 101}, {"unit": "0-1"}):
             card, doc = setup_card("classification_summary", self.scalar())

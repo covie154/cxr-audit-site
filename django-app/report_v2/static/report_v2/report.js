@@ -362,6 +362,7 @@ import './widgets/boot.mjs';
             const displayDate = () => {
                 const value = dateExpression(input.value);
                 if (/^\d{4}-\d{2}-\d{2}$/.test(value)) { input.value = value.split('-').reverse().join('/'); }
+                else if (/^[DWMY](?:-\d+)?$/.test(value)) { input.value = value; }
             };
             displayDate();
             input.addEventListener('blur', displayDate);

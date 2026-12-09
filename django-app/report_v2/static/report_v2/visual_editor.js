@@ -202,7 +202,8 @@
       choices(field("default_group"), catalog.dimensions.filter(function (d) { return checked("comparison").indexOf(d.id) >= 0; }), original.default_compare_by, "None");
       field("ci").disabled = ["accuracy", "sensitivity", "specificity"].indexOf(m.id) < 0;
       if (field("ci").disabled) { field("ci").checked = false; }
-      checks("column-options", (m.columns || []).map(function (id) { return { id: id, label: id.replace(/_/g, " ") }; }), original.columns || [], "columns");
+      var savedColumns = query.measurement === m.id && original.columns?.length ? original.columns : m.columns;
+      checks("column-options", asOptions(m.columns), savedColumns, "columns");
       form.querySelector('[data-role="column-options"]').hidden = type !== "table";
       form.querySelector('[data-role="benchmark-options"]').hidden = ["value", "line", "bar", "boxplot"].indexOf(type) < 0;
     }
@@ -579,7 +580,7 @@
         if (Object.keys(overrides).length) { settings.overrides = overrides; }
         if (Object.keys(settings).length) { card.query.lunit_thresholds = settings; }
       }
-      card.window = { start: field("start").value.trim(), end: field("end").value.trim() };
+      card.window = { start: normalizeWindow(field("start")), end: normalizeWindow(field("end")) };
       card.controls = Object.assign({}, card.controls, { date_range: (card.controls || {}).date_range ?? true,
         filters: checked("filters"), compare_by: checked("comparison") });
       delete card.default_compare_by; if (field("default_group").value) { card.default_compare_by = field("default_group").value; }
@@ -587,6 +588,7 @@
       card.export = field("export").value;
       delete card.bucket; if (type === "line") { card.bucket = field("bucket").value; }
       var columns = type === "table" ? checked("columns") : [];
+      if (type === "table" && m.columns.length && !columns.length) { throw new Error("Include at least one table column."); }
       var kept = (card.columns || []).filter(function (column) { return columns.includes(column); });
       delete card.columns;
       if (columns.length) { card.columns = kept.concat(columns.filter(function (column) { return !kept.includes(column); })); }
@@ -738,6 +740,14 @@
         mutate({ action: "delete", section_id: selected.section.id, widget_id: selected.card.id }).then(function (success) { if (success) { dialog.close(); } });
       }
 
+    });
+    function normalizeWindow(input) {
+      input.value = input.value.trim().toUpperCase();
+      return input.value;
+    }
+    ["start", "end"].forEach(function (bound) {
+      var input = field(bound);
+      input.addEventListener("blur", function () { normalizeWindow(input); });
     });
     form.addEventListener("submit", function (event) { event.preventDefault(); submit(false); });
     field("type").addEventListener("change", function () {
