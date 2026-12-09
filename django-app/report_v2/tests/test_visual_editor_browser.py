@@ -54,10 +54,21 @@ class VisualEditorBrowserTests(unittest.TestCase):
         dialog.get_by_role("alert").wait_for(state="visible")
         self.assertEqual(textarea.input_value(), "[")
         draft["title"] = "Consolidation audit"
+        draft["columns"] = ["n", "balanced_accuracy", "sensitivity", "specificity", "tp", "tn", "fp", "fn"]
         textarea.fill(yaml.safe_dump(draft, sort_keys=False))
         dialog.get_by_role("tab", name="Visual").click()
         dialog.locator("[name=title]").wait_for(state="visible")
         self.assertEqual(dialog.locator("[name=title]").input_value(), draft["title"])
+        accuracy = dialog.locator('input[name="columns"][value="accuracy"]')
+        self.assertFalse(accuracy.is_checked())
+        accuracy.check()
+        dialog.get_by_role("tab", name="Card YAML").click()
+        textarea.wait_for(state="visible")
+        updated_columns = yaml.safe_load(textarea.input_value())["columns"]
+        self.assertEqual(updated_columns, ["n", "accuracy", *draft["columns"][1:]])
+        draft["columns"] = updated_columns
+        dialog.get_by_role("tab", name="Visual").click()
+        dialog.locator("[name=title]").wait_for(state="visible")
         dialog.get_by_role("button", name="Preview", exact=True).click()
         preview = self.page.locator("[data-role=preview-dialog]")
         preview.wait_for(state="visible")
@@ -76,6 +87,7 @@ class VisualEditorBrowserTests(unittest.TestCase):
         after = self.draft()
         saved = next(w for section in after["sections"] for w in section["widgets"] if w["id"] == draft["id"])
         self.assertEqual(saved["title"], draft["title"])
+        self.assertEqual(saved["columns"], updated_columns)
         self.page.locator("[data-visual-action=undo]").click()
         self.ready()
         self.assertEqual(self.page.locator("#id_yaml_text").input_value(), original)

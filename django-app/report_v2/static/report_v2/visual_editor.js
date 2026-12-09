@@ -590,8 +590,14 @@
       var columns = type === "table" ? checked("columns") : [];
       if (type === "table" && m.columns.length && !columns.length) { throw new Error("Include at least one table column."); }
       var kept = (card.columns || []).filter(function (column) { return columns.includes(column); });
+      columns.forEach(function (column, index) {
+        if (kept.includes(column)) { return; }
+        // Insert before the next selected column in catalog order, preserving saved order.
+        var next = columns.slice(index + 1).find(function (following) { return kept.includes(following); });
+        kept.splice(next === undefined ? kept.length : kept.indexOf(next), 0, column);
+      });
       delete card.columns;
-      if (columns.length) { card.columns = kept.concat(columns.filter(function (column) { return !kept.includes(column); })); }
+      if (kept.length) { card.columns = kept; }
       delete card.options;
       if (type === "line" || type === "bar") {
         const bounds = {};
