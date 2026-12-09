@@ -599,7 +599,11 @@ import './widgets/boot.mjs';
     };
 
     if (emailButton && emailModal && emailForm) {
+        let emailSession = 0;
+        let closeTimer;
         emailButton.addEventListener('click', () => {
+            emailSession++;
+            window.clearTimeout(closeTimer);
             setEmailStatus('');
             if (emailSend) { emailSend.disabled = false; }
             emailModal.showModal();
@@ -610,7 +614,12 @@ import './widgets/boot.mjs';
             setEmailStatus('');
         };
         if (emailCancel) { emailCancel.addEventListener('click', closeModal); }
-        emailModal.addEventListener('close', () => setEmailStatus(''));
+        emailModal.addEventListener('close', () => {
+            if (emailModal.open) { return; }
+            emailSession++;
+            window.clearTimeout(closeTimer);
+            setEmailStatus('');
+        });
         emailForm.addEventListener('submit', (event) => {
             event.preventDefault();
             const raw = (emailRecipients && emailRecipients.value) || '';
@@ -622,14 +631,17 @@ import './widgets/boot.mjs';
             }
             const note = ((emailNote && emailNote.value) || '').trim();
             if (emailSend) { emailSend.disabled = true; }   // duplicate-click prevention
-            let images;
-            setEmailStatus('Preparing report…');
-            postSnapshot(() => { setEmailStatus('Waiting for pending widget updates…'); }, () => {
-                setEmailStatus('Preparing report…');
+            const session = emailSession;
+            const isCurrent = () => emailModal.open && session === emailSession;
+            const showStatus = (message) => { if (isCurrent()) { setEmailStatus(message); } };
+            let images, sent = false;
+            showStatus('Preparing report…');
+            postSnapshot(() => { showStatus('Waiting for pending widget updates…'); }, () => {
+                showStatus('Preparing report…');
                 images = captureChartImages();
             })
                 .then((payload) => {
-                    setEmailStatus('Sending report...');
+                    showStatus('Sending report...');
                     return window.fetch(EMAIL_URL, {
                         method: 'POST',
                         credentials: 'same-origin',
@@ -646,22 +658,26 @@ import './widgets/boot.mjs';
                 })
                 .then((result) => {
                     if (result.ok && result.body.status === 'sent') {
-                        setEmailStatus('Report Sent');
+                        sent = true;
+                        if (isCurrent()) {
+                            showStatus('Report sent');
+                            closeTimer = window.setTimeout(() => { if (isCurrent()) { closeModal(); } }, 5000);
+                        }
                         return;
                     }
                     if (result.status === 409 && result.body.status === 'duplicate') {
-                        setEmailStatus('Error: This report was already sent to these recipients from this snapshot.');
+                        showStatus('Error: This report was already sent to these recipients from this snapshot.');
                         return;
                     }
-                    setEmailStatus('Error: ' + ((result.body && result.body.error) ||
+                    showStatus('Error: ' + ((result.body && result.body.error) ||
                         ('The email failed (' + result.status + ').')));
                 })
                 .catch((error) => {
-                    setEmailStatus('Error: ' +
+                    showStatus('Error: ' +
                         (error && error.message ? error.message : String(error)));
                 })
                 .finally(() => {
-                    if (emailSend) { emailSend.disabled = false; }
+                    if (emailSend && isCurrent() && !sent) { emailSend.disabled = false; }
                 });
         });
     }

@@ -104,7 +104,7 @@ class VisualEditorTests(SimpleTestCase):
             body = render_to_string('report_v2/' + template + '.html', context)
             self.assertIn('&lt;script&gt;', body)
             self.assertNotIn('<script>alert', body)
-        self.assertIn(card['text'], exports._email_text(exports._email_view_model(document, {}), '', 'Test'))
+        self.assertIn(card['text'], exports._email_text(exports._email_view_model(document, {}), ''))
         self.assertIn('&lt;script&gt;', render_to_string('report_v2/_widget_card.html', {'f': {'type': 'text', 'title': 'Note', 'payload': payload}}))
 
     def test_mixed_static_and_dynamic_report_evaluates_without_static_queries(self):

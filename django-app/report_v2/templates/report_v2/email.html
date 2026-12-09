@@ -15,46 +15,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ subject }}</title>
 </head>
-<body style="margin:0;padding:0;background:#f4f6f8;font-family:Arial,Helvetica,sans-serif;color:#1f2933;">
-    <div style="max-width:1000px;margin:0 auto;padding:16px;">
-        <div style="background:#ffffff;border:1px solid #d5dde5;border-radius:4px;padding:18px;">
-            <h1 style="font-size:18px;margin:0 0 4px;">{{ email.title }}
-                <span style="color:#52606d;font-weight:normal;font-size:14px;">{{ email.version }}</span></h1>
-            <p style="color:#52606d;font-size:12px;margin:0 0 4px;">
-                Project {{ email.project_id }} &middot; report {{ email.slug }} &middot; generated {{ email.generated }}
-            </p>
-            <p style="color:#52606d;font-size:12px;margin:0 0 12px;">
-                Frozen export snapshot: these values were captured when the sender requested the
-                export and do not change with later data or publication.
-            </p>
-            {% if note %}
-            <p style="font-size:13px;margin:0 0 12px;padding:8px 10px;background:#f4f6f8;border-left:3px solid #9aa5b1;">
-                <strong>Note:</strong> {{ note }}
-            </p>
-            {% endif %}
+<body style="margin:0;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#1f2933;">
+    <div style="max-width:1000px;margin:0 auto;padding:24px 18px;">
+        <h1 style="font-size:24px;margin:0 6px 12px;">{{ email.title }}</h1>
+        {% if note %}<p style="font-size:14px;line-height:1.5;margin:0 6px 20px;padding:12px 14px;background:#f5f7fa;border:1px solid #d5dde5;border-radius:6px;">{{ note|linebreaksbr }}</p>{% endif %}
             {% for row in email.rows %}
             <table role="presentation" style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:6px;"><tr>
             {% for w in row %}<td width="{{ w.email_width }}%" style="vertical-align:top;">
-            <div style="margin:0 0 16px;border:1px solid #d5dde5;border-radius:12px;padding:18px;">
-                {% if w.type == "heading" %}<h2>{{ w.title }}</h2>{% elif w.type == "text" %}<h2 style="font-size:15px;">{{ w.title }}</h2><p style="white-space:pre-wrap;">{{ w.text }}</p>
-                {% elif w.type == "divider" %}<hr>
+            <div style="margin:0 0 12px;{% if w.type == 'value' %}background:#f5f7fa;padding:12px;{% endif %}">
+                {% if w.type == "heading" %}<h2 style="font-size:20px;margin:16px 0 4px;">{{ w.title }}</h2>{% elif w.type == "text" %}<h2 style="font-size:15px;margin:0 0 6px;">{{ w.title }}</h2><p style="white-space:pre-wrap;">{{ w.text }}</p>
+                {% elif w.type == "divider" %}<hr style="border:0;border-top:1px solid #d5dde5;">
                 {% else %}
                 <h2 style="font-size:15px;margin:0 0 4px;">{{ w.title }}</h2>
+                {% if w.type != "value" %}
                 <p style="font-size:12px;color:#52606d;margin:0 0 8px;">
-                    {{ w.window }} &middot; {{ w.applied_line }}
+                    {{ w.window }}{% if w.applied_line != "default window and filters" %} &middot; {{ w.applied_line }}{% endif %}
                 </p>
+                {% endif %}
                 {% if w.error %}
                 <p style="font-size:12px;color:#8d1f2c;margin:0;">Could not be evaluated when captured: {{ w.error }}</p>
                 {% else %}
                     {% if w.image_cid %}
                     <img src="{{ w.image_cid }}" alt="Chart: {{ w.title }}"
-                         style="width:100%;border:1px solid #d5dde5;display:block;margin:0 0 8px;">
+                         style="width:100%;display:block;margin:0 0 8px;">
                     {% endif %}
-                    {% if w.rule_caption %}<p style="font-size:12px;color:#52606d;margin:0 0 8px;">{{ w.rule_caption }}</p>{% endif %}
                     {% if w.rows_note %}<p style="font-size:12px;color:#52606d;margin:0 0 8px;">{{ w.rows_note }}</p>{% endif %}
                     {% if w.image_cid %}
                     {% elif w.type == "value" %}
                         {% for group in w.value_groups %}{% if group.label %}<p style="font-weight:600;">{{ group.label }}</p>{% endif %}<p style="font-size:36px;font-weight:700;margin:12px 0;text-align:center;">{{ group.value }}</p>{% if group.ci %}<p style="font-size:12px;">{{ group.ci }}</p>{% endif %}{% endfor %}
+                        <p style="font-size:12px;color:#52606d;margin:0;">
+                            {{ w.window }}{% if w.applied_line != "default window and filters" %} &middot; {{ w.applied_line }}{% endif %}
+                        </p>
                     {% elif w.type == "confusion_matrix" %}
                         {% for matrix in w.matrix_groups %}
                         {% if matrix.label %}<p style="font-weight:600;">{{ matrix.label }}</p>{% endif %}
@@ -71,10 +62,10 @@
                     <table style="width:100%;border-collapse:collapse;font-size:12px;margin:0 0 8px;" cellpadding="0" cellspacing="0">
                         {% if t.caption %}<caption style="text-align:left;color:#52606d;padding:0 0 4px;">{{ t.caption }}</caption>{% endif %}
                         <thead>
-                            <tr>{% for c in t.columns %}<th scope="col" style="border:1px solid #d5dde5;background:#f4f6f8;padding:4px 7px;text-align:left;">{{ c }}</th>{% endfor %}</tr>
+                            <tr>{% for c in t.columns %}<th scope="col" style="border-bottom:1px solid #d5dde5;background:#f4f6f8;padding:4px 7px;text-align:left;">{{ c }}</th>{% endfor %}</tr>
                         </thead>
                         <tbody>
-                            {% for row in t.rows %}<tr>{% for cell in row %}<td style="border:1px solid #d5dde5;padding:4px 7px;">{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+                            {% for row in t.rows %}<tr>{% for cell in row %}<td style="border-bottom:1px solid #d5dde5;padding:6px 7px;vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap;">{{ cell }}</td>{% endfor %}</tr>{% endfor %}
                         </tbody>
                     </table>
                     {% endfor %}
@@ -87,11 +78,9 @@
             </div>
             </td>{% endfor %}{% with last=row|last %}{% if last.email_remaining %}<td width="{{ last.email_remaining }}%"></td>{% endif %}{% endwith %}</tr></table>
             {% endfor %}
-            <p style="color:#52606d;font-size:11px;border-top:1px solid #e5eaf0;padding-top:8px;margin:0;">
-                Sent via PRIMER-LLM &middot; export snapshot of report {{ email.slug }} version {{ email.version }}.
-                Reply to the sender for questions about this report.
-            </p>
-        </div>
+        <p style="color:#52606d;font-size:11px;border-top:1px solid #d5dde5;padding-top:10px;margin:12px 6px 0;">
+            {{ email.version }} &middot; Project {{ email.project_id }} &middot; generated {{ email.generated }}
+        </p>
     </div>
 </body>
 </html>

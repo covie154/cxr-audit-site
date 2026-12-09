@@ -561,7 +561,6 @@ def _print_view_model(document: Mapping[str, Any]) -> dict[str, Any]:
                 "timezone": dates.get("timezone") or "",
                 "coverage": _display_dates(dates.get("coverage_note") or ""),
                 "measurement": widget.get("measurement") or versions.get("measurement_id") or "",
-                "rule_caption": payload.get("caption") if payload.get("prediction_rule") or payload.get("lunit_thresholds") else "",
                 "policy": (versions.get("policy_ref") or "—") + ("; " + payload["caption"] if payload.get("lunit_thresholds") or payload.get("prediction_rule") else ""),
                 "tables": [] if error else _widget_tables(payload),
             }
@@ -700,43 +699,7 @@ def _email_view_model(document: Mapping[str, Any], cid_map: Mapping[str, str]) -
                 accuracy = result.get("accuracy") or {}
                 matrix["matrix_accuracy"] = (f"{accuracy['value'] * 100:.1f}%" if accuracy.get("value") is not None else "unavailable")
                 widget["matrix_groups"].append(matrix)
-        tables = widget["tables"]
-        if widget["image_cid"]:
-            tables = []
-        if not payload.get("result_set") and widget["type"] == "table" and payload.get("pagination") is None and widget["measurement"] in {
-            "classification_summary", "reference_agreement", "paired_reference_comparison", "duration_summary",
-            "record_count", "label_count",
-        }:
-            tables = []
-            for period in payload.get("time_groups") or [{"label": "", "payload": payload}]:
-                result = period["payload"]
-                rows = result.get("rows") or []
-                columns = list(dict.fromkeys(key for row in rows for key in row))
-                cells = [[_primary_value({"query": {"measurement": key}},
-                          {"aggregates": {key: row.get(key)}, "units": result.get("units")})
-                          if isinstance(row.get(key), (int, float)) else _fmt(row.get(key))
-                          for key in columns] for row in rows]
-                tables.append(_table(_display_dates(period["label"]),
-                                     [key.replace("_", " ") for key in columns], cells, kind="summary"))
-        if widget["type"] == "table":
-            cases = [t for t in tables if t.get("kind") == "cases"]
-            if widget.get("export") != "full":
-                tables = [t for t in tables if t.get("kind") != "cases"]
-                if cases:
-                    widget["rows_note"] = (
-                        f"{len(cases[0]['rows'])} case rows captured; this table is "
-                        "summary-only in email. Open the report page for the full table."
-                    )
-            elif cases and len(cases[0]["rows"]) > _EMAIL_ROWS_CAP:
-                full = cases[0]["rows"]
-                capped = [t for t in tables if t.get("kind") != "cases"]
-                head = dict(cases[0], rows=full[:_EMAIL_ROWS_CAP])
-                capped.append(head)
-                tables = capped
-                widget["rows_note"] = (
-                    f"Showing the first {_EMAIL_ROWS_CAP} of {len(full)} captured rows."
-                )
-        widget["tables"] = tables
+        widget["tables"] = _email_tables(widget)
     vm["rows"] = []
     used = 0
     for widget in vm["widgets"]:
@@ -752,38 +715,94 @@ def _email_view_model(document: Mapping[str, Any], cid_map: Mapping[str, str]) -
     return vm
 
 
-def _email_text(vm: Mapping[str, Any], note: str, sender: str) -> str:
-    """Readable prose fallback -- explicitly NOT a monospaced data dump."""
-    lines: list[str] = [
-        f"PRIMER-LLM Report - {vm['title']} ({vm['version']})",
-        f"Project {vm['project_id']}, report {vm['slug']}, generated {vm['generated']}.",
-        "",
-    ]
+def _email_tables(widget):
+    if widget["image_cid"]:
+        return []
+    payload = widget["payload"]
+    if widget["type"] != "table":
+        return _widget_tables({**payload, "caption": ""})
+
+    tables = []
+    for period in payload.get("time_groups") or [{"label": "", "payload": payload}]:
+        result = period["payload"]
+        label = _display_dates(period["label"])
+        period_tables = _widget_tables({**result, "caption": ""})
+        if not result.get("result_set") and result.get("rows") and result.get("pagination") is None and widget["measurement"] in {
+            "classification_summary", "reference_agreement", "paired_reference_comparison", "duration_summary",
+            "record_count", "label_count",
+        }:
+            rows = result["rows"]
+            columns = list(dict.fromkeys(key for row in rows for key in row))
+            cells = [[_primary_value({"query": {"measurement": key}},
+                      {"aggregates": {key: row.get(key)}, "units": result.get("units")})
+                      if isinstance(row.get(key), (int, float)) else _fmt(row.get(key))
+                      for key in columns] for row in rows]
+            period_tables = [_table("", [key.replace("_", " ") for key in columns], cells, kind="summary")]
+        for table in period_tables:
+            if table["caption"] == "Table pagination":
+                continue
+            caption = table["caption"]
+            if table["kind"] == "cases":
+                caption = "Case rows"
+                if not result.get("result_set"):
+                    table["columns"] = [column.replace("_", " ") for column in table["columns"]]
+            tables.append({**table, "caption": " · ".join(filter(None, [label, caption]))})
+
+    case_count = sum(len(table["rows"]) for table in tables if table["kind"] == "cases")
+    if widget["export"] != "full":
+        if case_count:
+            widget["rows_note"] = (
+                "Case rows are summary-only in email for this published card. "
+                "Open the report page for the full table."
+            )
+        return [table for table in tables if table["kind"] != "cases"]
+
+    if case_count > _EMAIL_ROWS_CAP:
+        widget["rows_note"] = f"Showing the first {_EMAIL_ROWS_CAP} of {case_count} captured rows."
+    remaining = _EMAIL_ROWS_CAP
+    visible = []
+    for table in tables:
+        if table["kind"] != "cases":
+            visible.append(table)
+        elif remaining:
+            rows = table["rows"][:remaining]
+            visible.append({**table, "rows": rows})
+            remaining -= len(rows)
+    return visible
+
+
+def _email_text(vm: Mapping[str, Any], note: str) -> str:
+    """Readable fallback for email clients that display plain text."""
+    lines = [vm["title"], ""]
     if note:
-        lines.extend(["Note from the sender:", note, ""])
+        lines.extend([note, ""])
     for widget in vm["widgets"]:
-        lines.append(f"{widget['title']} ({widget['type']})")
-        if widget["type"] in {"text", "divider", "heading"}:
-            lines.append(widget.get("text", "") if widget["type"] == "text" else widget["title"] if widget["type"] == "heading" else "--------------------")
+        kind = widget["type"]
+        if kind == "divider":
+            lines.extend(["--------------------", ""])
             continue
-        if widget["error"]:
-            lines.append(f"  Could not be evaluated when captured: {widget['error']}")
+        lines.append(widget["title"])
+        if kind in {"text", "heading"}:
+            if kind == "text":
+                lines.append(widget["text"])
+        elif widget["error"]:
+            lines.append(f"  Could not be evaluated: {widget['error']}")
         else:
             lines.append(f"  {widget['window']} · {widget['applied_line']}")
             if widget["image_cid"]:
                 lines.append("  The chart is attached as an image.")
-            if widget.get("rule_caption"):
-                lines.append(f"  {widget['rule_caption']}")
+            for group in widget["value_groups"]:
+                lines.append("  " + " · ".join(filter(None, [group["label"], group["value"], group.get("ci")])))
             if widget["rows_note"]:
                 lines.append(f"  {widget['rows_note']}")
             for table in widget["tables"]:
-                lines.append(f"  {table['caption']}:")
-                for row in table["rows"][:8]:
-                    lines.append("    " + " - ".join(str(cell) for cell in row))
-                if len(table["rows"]) > 8:
-                    lines.append(f"    ... {len(table['rows']) - 8} more rows in the HTML version.")
+                if table["caption"]:
+                    lines.append(f"  {table['caption']}")
+                lines.append("    " + " | ".join(table["columns"]))
+                for row in table["rows"]:
+                    lines.append("    " + " | ".join(str(cell) for cell in row))
         lines.append("")
-    lines.append(f"Sent via PRIMER-LLM by {sender}.")
+    lines.append(f"{vm['version']} · Project {vm['project_id']} · generated {vm['generated']}")
     return "\n".join(lines)
 
 
@@ -845,11 +864,11 @@ def email_report(request, slug: str):
 
     cid_map = {name: f"cid:{name}@primer-llm" for name in images}
     vm = _email_view_model(document, cid_map)
-    subject = f"PRIMER-LLM Report \u2014 {document.get('title')} ({document.get('version')})"
+    subject = f"PRIMER-LLM Report \u2014 {vm['title']}"
     html_content = render_to_string(
         "report_v2/email.html", {"email": vm, "note": note, "subject": subject}
     )
-    text_content = _email_text(vm, note, request.user.get_username())
+    text_content = _email_text(vm, note)
 
     try:
         related = SafeMIMEMultipart("related")

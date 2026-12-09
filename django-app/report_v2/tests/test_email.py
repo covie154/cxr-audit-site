@@ -265,8 +265,7 @@ class EmailFlowTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         message = mail.outbox[0]
         self.assertEqual(message.to, ["a@example.invalid", "b@example.invalid"])
-        self.assertIn("Task 18 Report", message.subject)
-        self.assertIn("t18report@r1", message.subject)
+        self.assertEqual(message.subject, "PRIMER-LLM Report — Task 18 Report")
 
         text_plain, text_html = self._parts(message.message())
         # Every intended widget, with the same compact window/state line as print.
@@ -275,20 +274,25 @@ class EmailFlowTests(TestCase):
             self.assertIn(title, text_plain)
         self.assertIn("02/08/2026 .. 01/09/2026", text_html)
         self.assertIn("site=SYNTH-SITE-A", text_html)
-        for detail in ("matching 3 of 3", "Measurement record_count", "threshold policy", "anchor", "coverage"):
+        for detail in ("matching 3 of 3", "Measurement record_count", "threshold policy", "anchor", "coverage",
+                       "Frozen export snapshot", "Note:", "Note from the sender:", "Sent via PRIMER-LLM"):
             self.assertNotIn(detail, text_html)
             self.assertNotIn(detail, text_plain)
         # The note and the CID reference.
         self.assertIn("Please review the weekly numbers.", text_html)
         self.assertIn('src="cid:c1@primer-llm"', text_html)
-        self.assertIn("Note from the sender:", text_plain)
+        self.assertTrue(text_plain.startswith("Task 18 Report\n\nPlease review the weekly numbers.\n"))
+        self.assertLess(text_html.index("<h1"), text_html.index("Please review the weekly numbers."))
+        self.assertLess(text_html.index("Please review the weekly numbers."), text_html.index("Value One"))
         # The inline image part exists with the right Content-ID.
         image_parts = [p for p in message.message().walk() if p.get_content_type() == "image/png"]
         self.assertEqual(len(image_parts), 1)
         self.assertEqual(image_parts[0]["Content-ID"], "<c1@primer-llm>")
         self.assertEqual(image_parts[0].get_payload(decode=True), _PNG_BYTES)
         # Readable prose fallback, not a monospaced dump and not a bare pointer.
-        self.assertIn("Sent via PRIMER-LLM by t18-normal.", text_plain)
+        footer = "t18report@r1 · Project prime · generated "
+        self.assertIn(footer, text_plain.splitlines()[-1])
+        self.assertIn("t18report@r1 &middot; Project prime &middot; generated", text_html)
         self.assertIn("02/08/2026 .. 01/09/2026 · site=SYNTH-SITE-A", text_plain)
         self.assertNotIn("See HTML version", text_plain)
 
@@ -320,6 +324,33 @@ class EmailFlowTests(TestCase):
         # Full-export table: rows appear, capped at the first 25 of the captured page.
         self.assertIn("9000000", text_html)
         self.assertIn("Showing the first 25 of 50 captured rows.", text_html)
+
+    def test_calendar_grouped_case_tables_keep_permitted_rows_and_column_order(self):
+        from report_v2.exports import _email_view_model, _email_text
+
+        result = {"rows": [{"site": "SYNTH-A", "accession": "SYNTH-CASE", "report_text": "Synthetic finding."}],
+                  "pagination": {"page": 1}, "caption": "Example threshold", "lunit_thresholds": {"test": 1}}
+        base = {"widget_id": "case", "title": "False negatives", "type": "table",
+                "measurement": "false_negatives", "payload": {"time_groups": [
+                    {"label": "January", "payload": result},
+                    {"label": "February", "payload": {**result, "rows": [
+                        {"site": "SYNTH-B", "accession": "SYNTH-NEXT", "report_text": "Second synthetic finding."}
+                    ]}},
+                ]}}
+        for setting in ("full", "summary"):
+            with self.subTest(export=setting):
+                model = _email_view_model({"title": "Synthetic", "widgets": [{**base, "export": setting}]}, {})
+                tables = model["widgets"][0]["tables"]
+                plain = _email_text(model, "")
+                if setting == "full":
+                    self.assertEqual([table["caption"] for table in tables], ["January · Case rows", "February · Case rows"])
+                    self.assertEqual(tables[0]["columns"], ["site", "accession", "report text"])
+                    self.assertIn("Synthetic finding.", plain)
+                    self.assertIn("Second synthetic finding.", plain)
+                else:
+                    self.assertEqual(tables, [])
+                    self.assertNotIn("SYNTH-CASE", plain)
+                self.assertNotIn("Example threshold", plain)
 
     def test_note_free_text_is_escaped_in_the_html_body(self):
         client = self._login(self.normal)

@@ -51,7 +51,7 @@ class CardAuthoringTests(SimpleTestCase):
             print_model = exports._print_view_model(snapshot)
             self.assertIn(result["caption"], print_model["widgets"][0]["policy"])
             email = exports._email_view_model(snapshot, {})
-            self.assertIn("80", exports._email_text(email, "", "Test"))
+            self.assertNotIn(result["caption"], exports._email_text(email, ""))
 
     def test_saved_label_table_columns_control_grouped_rows(self):
         card, doc = setup_card("classification_summary", {

@@ -23,13 +23,6 @@
     margin: 0 0 6px;
 }
 
-.print-header h1 small,
-.print-widget h2 small {
-    color: #52606d;
-    font-weight: 400;
-    font-size: 0.75em;
-}
-
 .print-meta {
     margin: 2px 0;
     color: #52606d;
@@ -46,10 +39,6 @@
 }
 
 .print-widget {
-    border: 1px solid #d5dde5;
-    border-radius: 4px;
-    padding: 12px 14px;
-    margin: 14px 0;
     break-inside: avoid;
     page-break-inside: avoid;
 }
@@ -95,7 +84,7 @@
 
 .print-table th,
 .print-table td {
-    border: 1px solid #d5dde5;
+    border-bottom: 1px solid #d5dde5;
     padding: 4px 7px;
     text-align: left;
     vertical-align: top;
@@ -132,17 +121,15 @@
         padding: 0;
         font-size: 11px;
     }
-
-    .print-widget {
-        border-color: #9aa5b1;
-    }
 }
 
-/* Match the report grid while keeping paper cards and table rows readable. */
+/* Match the report grid on screen and let table rows flow across printed pages. */
 .print-body { max-width: 1400px; --c-text:#1f2933; --c-text-muted:#52606d; --c-border:#d5dde5; --c-surface:#fff; }
 .print-main { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:16px; align-items:start; }
-.print-widget { min-width:0; margin:0; border-radius:12px; padding:20px; }
-.print-widget[data-type="heading"], .print-widget[data-type="divider"], .print-widget[data-type="text"] { grid-column:span 12 !important; border:0; padding:8px 0; }
+.print-widget { min-width:0; margin:0; }
+.print-widget[data-type="heading"], .print-widget[data-type="divider"], .print-widget[data-type="text"] { grid-column:span 12 !important; }
+.print-widget[data-type="heading"] h2 { font-size:1.25rem; margin:12px 0 0; }
+.print-widget[data-type="divider"] hr { border:0; border-top:1px solid #d5dde5; }
 .print-widget, .print-widget * { box-sizing:border-box; }
 [data-export-mount], .print-widget .widget-period, .print-widget .widget-mount { min-width:0; max-width:100%; width:100%; }
 [data-export-mount] { display:flex; flex-direction:column; }
@@ -167,7 +154,7 @@
     @page { size:A4 portrait; margin:12mm; }
     .print-body { width:186mm; max-width:100%; box-sizing:border-box; }
     .print-main { display:block; }
-    .print-widget { margin:0 0 12px; padding:14px; }
+    .print-widget { margin:0 0 14px; }
     .print-widget[data-type="value"] [data-export-mount] { height:80px; }
     .print-widget [data-export-mount]:has(.widget-period) { height:auto; }
     .print-widget[data-type="confusion_matrix"] [data-export-mount]:has(.widget-period) { container-type:normal; }

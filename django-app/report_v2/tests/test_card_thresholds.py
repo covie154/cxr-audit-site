@@ -128,9 +128,9 @@ class CardThresholdAdapterTests(TestCase):
                                  "type": "bar", "payload": payload}]}
         vm = exports._print_view_model(document)
         self.assertIn("pneumothorax > 95", vm["widgets"][0]["policy"])
-        for template, context in (("print", {"print": vm}),
-                                  ("email", {"email": exports._email_view_model(document, {})})):
-            self.assertIn("pneumothorax &gt; 95", render_to_string("report_v2/" + template + ".html", context))
+        self.assertIn("pneumothorax &gt; 95", render_to_string("report_v2/print.html", {"print": vm}))
+        self.assertNotIn("pneumothorax &gt; 95", render_to_string(
+            "report_v2/email.html", {"email": exports._email_view_model(document, {})}))
 
     def test_csv_uses_same_predictions_and_records_cutoffs(self):
         token = views._widget_context_token("synthetic_thresholds", "v1", self.single["id"])

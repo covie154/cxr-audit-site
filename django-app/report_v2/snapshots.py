@@ -230,7 +230,7 @@ def create_snapshot(
         "expires": expires,
         "document": document,
     }
-    _store().set(f"snap:{sid}", json.dumps(stored, sort_keys=True, default=_json_coerce), timeout=ttl)
+    _store().set(f"snap:{sid}", json.dumps(stored, default=_json_coerce), timeout=ttl)
 
     return signing.dumps(
         {"sid": sid, "u": user_id, "p": project_id, "r": slug, "x": expires},
