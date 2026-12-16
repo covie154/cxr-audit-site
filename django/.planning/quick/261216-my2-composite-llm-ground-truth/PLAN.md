@@ -1,0 +1,1 @@
+Implement card-local ANY/ALL GT from registered LLM labels, complete-case exclusions, linked or independent Lunit findings, validation, captions and exports. Exercise synthetic classification, editor and YAML round trips.

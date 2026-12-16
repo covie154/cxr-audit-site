@@ -9,3 +9,9 @@
 | 261207-x05 | Filed report card field snapshot bug for the current round | 2026-12-07 | [Pending issue](./todos/pending/2026-12-07-refresh-card-field-snapshot.md) |
 | 261207-x96 | Parked classification count drill-down | 2026-12-07 | [Deferred idea](./todos/deferred/2026-12-07-classification-count-to-study-list.md) |
 | 261208-01m | Report V2 card editor implementation specification | 2026-12-08 | Spec and synthetic example verified. |
+| 261216-l97 | Map PRIMER with Floorplan | 2026-12-16 | [Summary](./quick/261216-l97-map-primer-with-floorplan/SUMMARY.md) |
+| 261216-m0l | Responsive card editor | 2026-12-16 | [Summary](./quick/261216-m0l-responsive-card-editor/SUMMARY.md) |
+| 261216-mjw | Analysis-first card types and worked examples | 2026-12-16 | [Summary](./quick/261216-mjw-analysis-first-card-types/SUMMARY.md) |
+| 261216-my2 | Composite LLM ground truth | 2026-12-16 | [Summary](./quick/261216-my2-composite-llm-ground-truth/SUMMARY.md) |
+
+| 261216-refresh-floorplan | Refresh PRIMER floorplan and report editor highlights | 2026-12-16 | [Summary](./quick/261216-refresh-floorplan/SUMMARY.md) |

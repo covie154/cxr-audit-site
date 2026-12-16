@@ -69,6 +69,8 @@ def _build_sources():
         Source("procedure_date", "timestamp", "procedure_start_date", label="Procedure start"),
         Source("report_text", "text", "text_report", label="Report text"),
         Source("manual_abnormal", "label", "gt_manual", label="Manual ground truth"),
+        # Virtual label, resolved per card by the data adapter.
+        Source("llm_findings", "label", "gt_label", label="LLM findings (composite)"),
         Source("llm_abnormal", "label", "gt_llm", label="LLM ground truth"),
         Source("lunit_binarised", "label", "lunit_binarised", label="Lunit binarised"),
         Source(

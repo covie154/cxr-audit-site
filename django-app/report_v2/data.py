@@ -285,6 +285,12 @@ def fetch_project_rows(
         # Refuse to fabricate a clinical population rule for a cohort this adapter cannot evaluate.
         raise AdapterError(f"unsupported cohort {cohort!r}; this adapter knows only {sorted(_SUPPORTED_COHORTS)}")
 
+    from .thresholds import composite_fields, composite_label
+    try:
+        gt_fields = composite_fields(query, project)
+    except (ValueError, ProjectCatalogError) as exc:
+        raise AdapterError(str(exc)) from exc
+
     policy = None
     if "lunit_findings" in inputs.values() or "lunit_thresholds" in query:
         from .thresholds import widget_policy
@@ -307,6 +313,10 @@ def fetch_project_rows(
             row["event_date"] = event
 
         _map_inputs(row, study, inputs, measurement, project)
+        if gt_fields:
+            row["gt_label"] = composite_label(
+                [getattr(study, field, None) for field in gt_fields], query["llm_ground_truth"]["operator"]
+            )
         for measure in query.get("measures", []):
             if "source" in measure:
                 field = project.source(measure["source"]).field

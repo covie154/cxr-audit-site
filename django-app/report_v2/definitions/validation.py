@@ -266,7 +266,9 @@ def validate_display(
                 validate(widget, widget_project(widget))
             except (ValueError, ProjectCatalogError) as exc:
                 raise DisplayValidationError(str(exc)) from exc
-        if widget_query.get("positive_classes"):
+        if (widget_query.get("positive_classes") or "llm_ground_truth" in widget_query
+                or "llm_findings" in (widget_query.get("inputs") or {}).values()
+                or any(m.get("source") == "llm_findings" for m in widget_query.get("measures", []))):
             from ..field_semantics import validate_bindings, widget_project
             from ..projects.base import ProjectCatalogError
             try:

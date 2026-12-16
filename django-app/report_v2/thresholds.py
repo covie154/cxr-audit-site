@@ -101,3 +101,51 @@ def threshold_caption(metadata):
         return f"Prediction positive when {metadata['label']} {operator} {metadata['value']:g} ({metadata['unit']})."
     return "Lunit positive if any included finding exceeds its cutoff: " + "; ".join(
         f"{finding.replace('_', ' ')} > {value:g}" for finding, value in metadata["findings"].items()) + "."
+
+
+def composite_fields(query, project):
+    """Resolve the card's GT only to registered binary findings, never arbitrary fields."""
+    inputs = query.get("inputs", {})
+    rule = query.get("llm_ground_truth")
+    if any(source_id(v) == "llm_findings" for k, v in inputs.items() if k != "ground_truth") or any(
+        measure.get("source") == "llm_findings" for measure in query.get("measures", [])
+    ):
+        raise ValueError("Composite LLM findings are only available as GT.")
+    if inputs.get("ground_truth") != "llm_findings":
+        if rule is not None:
+            raise ValueError("Choose LLM findings as GT to use a composite rule.")
+        return ()
+    signature = project.measurements.get(query.get("measurement"))
+    if not signature or "ground_truth" not in {**signature.inputs, **signature.optional_inputs}:
+        raise ValueError("This measurement does not support composite GT.")
+    if not isinstance(rule, Mapping) or rule.get("operator") not in ("any", "all"):
+        raise ValueError("Choose Any or All for LLM findings.")
+    findings = rule.get("findings")
+    if not isinstance(findings, list) or not findings or not all(isinstance(f, str) for f in findings) or len(set(findings)) != len(findings):
+        raise ValueError("Select one or more distinct LLM findings.")
+    if rule.get("match_prediction"):
+        if inputs.get("prediction") != "lunit_findings" or set(widget_policy(query, project).findings) != set(findings):
+            raise ValueError("Linked GT and Lunit prediction must use the same findings.")
+    registered = {name for policy in project.policies.values() for name in policy.findings}
+    fields = []
+    for finding in findings:
+        source = project.sources.get(finding + "_llm")
+        if finding not in registered or not source or source.kind != "label" or source.field != finding + "_llm":
+            raise ValueError("Choose registered binary LLM findings.")
+        fields.append(source.field)
+    return tuple(fields)
+
+
+def composite_label(values, operator):
+    """Require complete binary labels even when the OR/AND outcome is already known."""
+    if any(value not in (0, 1) for value in values):
+        return None
+    return int(any(values) if operator == "any" else all(values))
+
+
+def composite_caption(query):
+    rule = query["llm_ground_truth"]
+    joiner = " OR " if rule["operator"] == "any" else " AND "
+    positive = query.get("positive_classes", {}).get("ground_truth", 1)
+    expression = joiner.join(f"{name.replace('_', ' ')} = 1" for name in rule["findings"])
+    return f"LLM GT positive when ({expression}) is {'true' if positive else 'false'}. All selected labels must be recorded as 0 or 1."

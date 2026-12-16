@@ -57,7 +57,7 @@
     </form>
     {% endif %}
     <p class="widget-summary" role="status"{% if f.type == "value" %} hidden{% endif %}>{% if f.type != "value" %}{{ f.summary }}{% endif %}</p>
-    <p class="widget-reference" data-reference>{% if f.type != "value" %}{{ f.payload.caption }}{% endif %}</p>
+    <p class="widget-reference" data-reference>{% if f.type != "value" or f.payload.llm_ground_truth %}{{ f.payload.caption }}{% endif %}</p>
     </div>
     </details>
     {% endif %}

@@ -508,7 +508,11 @@ def _evaluate(
         payload["prediction_rule" if scalar else "lunit_thresholds"] = thresholds
         payload["caption"] = " ".join(filter(None, [payload.get("caption"), threshold_caption(thresholds)]))
     measurement = query.get("measurement")
-    if scalar and (measurement not in {"grouped_summary", "study_list"} or
+    if query.get("llm_ground_truth"):
+        from .thresholds import composite_caption
+        payload["llm_ground_truth"] = query["llm_ground_truth"]
+        payload["caption"] = " ".join(filter(None, [composite_caption(query), payload.get("caption")]))
+    if (scalar or query.get("llm_ground_truth")) and (measurement not in {"grouped_summary", "study_list"} or
                    query.get("study_list") in {"false_positives", "false_negatives"}):
         counts = payload["counts"]
         payload["pair_counts"] = {
@@ -1029,7 +1033,9 @@ def report_csv(request, slug: str, kind: str):
         f"# lunit_thresholds={json.dumps(payload.get('lunit_thresholds'), sort_keys=True)}",
         f"# kind={kind}",
     ]
-    if payload.get("caption") and (payload.get("prediction_rule") or payload.get("result_set")):
+    if payload.get("llm_ground_truth"):
+        trailer.append(f"# llm_ground_truth={json.dumps(payload['llm_ground_truth'], sort_keys=True)}")
+    if payload.get("caption") and (payload.get("prediction_rule") or payload.get("llm_ground_truth") or payload.get("result_set")):
         trailer.extend([f"# {payload['caption']}"])
     if payload.get("prediction_rule"):
         trailer.append(f"# prediction_rule={json.dumps(payload['prediction_rule'], sort_keys=True)}")

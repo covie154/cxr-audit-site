@@ -561,7 +561,7 @@ def _print_view_model(document: Mapping[str, Any]) -> dict[str, Any]:
                 "timezone": dates.get("timezone") or "",
                 "coverage": _display_dates(dates.get("coverage_note") or ""),
                 "measurement": widget.get("measurement") or versions.get("measurement_id") or "",
-                "policy": (versions.get("policy_ref") or "—") + ("; " + payload["caption"] if payload.get("lunit_thresholds") or payload.get("prediction_rule") else ""),
+                "policy": (versions.get("policy_ref") or "—") + ("; " + payload["caption"] if payload.get("lunit_thresholds") or payload.get("prediction_rule") or payload.get("llm_ground_truth") else ""),
                 "tables": [] if error else _widget_tables(payload),
             }
         )
@@ -782,6 +782,8 @@ def _email_text(vm: Mapping[str, Any], note: str) -> str:
             lines.extend(["--------------------", ""])
             continue
         lines.append(widget["title"])
+        if widget.get("payload", {}).get("llm_ground_truth"):
+            lines.append(widget["payload"]["caption"])
         if kind in {"text", "heading"}:
             if kind == "text":
                 lines.append(widget["text"])

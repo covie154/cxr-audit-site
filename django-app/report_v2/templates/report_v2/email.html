@@ -32,6 +32,7 @@
                     {{ w.window }}{% if w.applied_line != "default window and filters" %} &middot; {{ w.applied_line }}{% endif %}
                 </p>
                 {% endif %}
+                {% if w.payload.llm_ground_truth %}<p>{{ w.payload.caption }}</p>{% endif %}
                 {% if w.error %}
                 <p style="font-size:12px;color:#8d1f2c;margin:0;">Could not be evaluated when captured: {{ w.error }}</p>
                 {% else %}

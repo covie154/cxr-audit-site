@@ -14,7 +14,7 @@
             <button type="button" class="btn btn-outline" data-visual-action="add-card" disabled>Add card</button>
         </div>
         <p class="editor-help">Drag the move handle to arrange cards. Drag the corner to resize.</p>
-        <p class="visual-status" data-role="visual-status" role="status">Loading layout…</p>
+        <p class="visual-status" data-role="visual-status" role="status">Loading layoutâ€¦</p>
         <div class="visual-canvas" data-role="visual-canvas"></div>
     </div>
     <div id="yamlEditorPanel" class="editor-panel" role="tabpanel" aria-labelledby="yamlEditorTab" hidden>
@@ -63,62 +63,95 @@
             <button class="editor-tab" id="card-visual-tab" type="button" role="tab" aria-selected="true" aria-controls="card-visual-panel">Visual</button>
             <button class="editor-tab" id="card-yaml-tab" type="button" role="tab" aria-selected="false" aria-controls="card-yaml-panel" tabindex="-1">Card YAML</button>
         </div>
-        <div id="card-visual-panel" role="tabpanel" aria-labelledby="card-visual-tab">
-        <fieldset><legend>1. Content and display</legend>
-            <label>Card title<input name="title" required maxlength="200"></label>
-            <label>Card type<select name="type"></select></label>
-            <label data-role="table-picker" hidden>Table choice<select name="table_choice"></select></label>
-            <div data-role="card-analysis"></div>
-            <label data-dynamic>What to measure<select name="measurement"></select><span class="editor-help" data-role="measure-description"></span></label>
-            <div data-role="source-options" data-dynamic></div>
-            <fieldset data-role="scalar-prediction" hidden>
-                <legend>Prediction rule <span data-role="score-unit"></span></legend>
-                <label>Operator<select name="score_operator"><option value="gte">At least (&#8805;)</option><option value="gt">Greater than (&gt;)</option></select></label>
-                <label>Cutoff<input name="score_cutoff" type="number" step="any" disabled required></label>
-            </fieldset>
-            <label data-text>Text<textarea name="text" rows="5" maxlength="10000"></textarea></label>
-        </fieldset>
-        <details data-dynamic><summary>2. Optional settings</summary>
-            <div class="card-optional">
-                <label>Population<select name="cohort"></select></label>
-                <label>Threshold policy<select name="policy"></select></label>
-                <fieldset data-role="lunit-threshold-options" hidden>
-                    <legend>Lunit thresholds for this table or graph</legend>
-                    <p class="editor-help">Positive means any included finding has a score strictly above its cutoff. Choose the matching LLM finding as the reference for a single-finding analysis.</p>
-                    <label>Default cutoff<input name="lunit_default" type="number" min="0" max="100" step="any" placeholder="Use policy defaults"></label>
-                    <div data-role="lunit-finding-options"></div>
-                    <button type="button" class="btn btn-outline" data-visual-action="reset-thresholds">Reset to policy defaults</button>
-                </fieldset>
-                <div class="card-size-fields"><label>From<input name="start" placeholder="M or YYYY-MM-DD"></label><label>To<input name="end" placeholder="D or YYYY-MM-DD"></label></div>
-                <p class="editor-help">D = latest date, M = start of month, D-30 = thirty days earlier. Dates use YYYY-MM-DD.</p>
-                <label data-line>Time interval<select name="bucket"><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="year">Year</option></select></label>
-                <fieldset data-y-axis>
-                    <legend>Y-axis range</legend>
-                    <div class="card-size-fields">
-                        <label>Minimum<input name="y_min" type="number" step="any" placeholder="Auto"></label>
-                        <label>Maximum<input name="y_max" type="number" step="any" placeholder="Auto"></label>
+        <div class="card-editor-body">
+            <div id="card-visual-panel" role="tabpanel" aria-labelledby="card-visual-tab">
+                <div class="card-identity">
+                    <label>Card title<input name="title" required maxlength="200"></label>
+                    <label>Card type<select name="type"></select></label>
+                </div>
+                <label data-text>Text<textarea name="text" rows="5" maxlength="10000"></textarea></label>
+                <div class="card-workspace">
+                    <div class="card-stack" data-dynamic>
+                        <fieldset><legend>Analysis</legend>
+                            <label data-dynamic>What to measure<select name="measurement"></select><span class="editor-help" data-role="measure-description"></span></label>
+                            <div data-role="measure-builder"></div>
+                        </fieldset>
+                        <fieldset><legend>Population</legend>
+                            <label>Include<select name="cohort"></select></label>
+                            <div class="card-size-fields"><label>From<input name="start" placeholder="M or YYYY-MM-DD"></label><label>To<input name="end" placeholder="D or YYYY-MM-DD"></label></div>
+                            <p class="editor-help">D = latest date, M = start of month, D-30 = thirty days earlier. Dates use YYYY-MM-DD.</p>
+                            <div data-role="restrictions"></div>
+                        </fieldset>
+                        <fieldset data-role="source-panel"><legend>Data sources</legend>
+                            <div data-role="source-options" data-dynamic></div>
+                            <fieldset data-role="gt-composite" hidden>
+                                <legend>LLM findings for GT</legend>
+                                <label>Combine labels<select name="gt_operator">
+                                    <option value="any">Any selected finding is positive (OR)</option>
+                                    <option value="all">All selected findings are positive (AND)</option>
+                                </select></label>
+                                <div data-role="gt-findings"></div>
+                                <p class="editor-help">Studies need a 0 or 1 for every selected label. Missing or invalid labels exclude the study from paired results.</p>
+                                <label class="card-check"><input type="checkbox" name="match_prediction">Use the same findings for Lunit prediction</label>
+                                <p class="editor-help" data-role="gt-link-help">Linking changes the selected findings only. Lunit stays positive if any selected score exceeds its cutoff. GT and prediction can be positive for different findings.</p>
+                            </fieldset>
+                            <fieldset data-role="scalar-prediction" hidden>
+                                <legend>Prediction rule <span data-role="score-unit"></span></legend>
+                                <label>Operator<select name="score_operator"><option value="gte">At least (&#8805;)</option><option value="gt">Greater than (&gt;)</option></select></label>
+                                <label>Cutoff<input name="score_cutoff" type="number" step="any" disabled required></label>
+                            </fieldset>
+                        </fieldset>
                     </div>
-                    <p class="editor-help">Use the measurement's units. Enter a proportion such as 0.9 for 90%. Leave either field blank for automatic scaling.</p>
-                </fieldset>
-                <fieldset data-role="filter-options"><legend>Allow filters</legend></fieldset>
-                <fieldset data-role="comparison-options"><legend>Allow grouping</legend></fieldset>
-                <label>Default grouping<select name="default_group"></select></label>
-                <label class="card-check"><input name="ci" type="checkbox">Show 95% confidence intervals (Wilson)</label>
-                <fieldset data-role="column-options"><legend>Table columns</legend></fieldset>
-                <label data-pie class="card-check"><input name="donut" type="checkbox">Doughnut chart</label>
-                <label data-box>Whiskers<select name="whiskers"><option value="tukey">Tukey</option><option value="min_max">Minimum and maximum</option><option value="p5_p95">5th to 95th percentile</option></select></label>
-                <label data-matrix>Values<select name="normalization"><option value="count">Counts</option><option value="row_percent">Row percentages</option><option value="column_percent">Column percentages</option></select></label>
-                <label>Case rows in exports<select name="export"><option value="summary">Summary only</option><option value="full">Include permitted rows</option></select></label>
-                <fieldset data-role="benchmark-options"><legend>Fixed targets</legend><div data-role="benchmark-list"></div><button type="button" class="btn btn-outline" data-visual-action="add-target">Add target</button></fieldset>
+                    <div class="card-stack">
+                        <fieldset data-role="prediction-settings" hidden>
+                            <legend>Prediction settings</legend>
+                            <label>Threshold policy<select name="policy"></select></label>
+                            <fieldset data-role="lunit-threshold-options" hidden>
+                                <legend>Lunit thresholds</legend>
+                                <p class="editor-help">Positive means any included finding has a score strictly above its cutoff. Choose the matching LLM finding as the reference for a single-finding analysis.</p>
+                                <label>Default cutoff<input name="lunit_default" type="number" min="0" max="100" step="any" placeholder="Use policy defaults"></label>
+                                <div data-role="lunit-finding-options"></div>
+                                <button type="button" class="btn btn-outline" data-visual-action="reset-thresholds">Reset to policy defaults</button>
+                            </fieldset>
+                        </fieldset>
+                        <fieldset data-line><legend>Group by</legend>
+                            <label>Time interval<select name="bucket"><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="year">Year</option></select></label>
+                        </fieldset>
+                        <div data-role="card-analysis"></div>
+                        <fieldset data-dynamic><legend>Display</legend>
+                            <fieldset data-y-axis>
+                                <legend>Y-axis range</legend>
+                                <div class="card-size-fields">
+                                    <label>Minimum<input name="y_min" type="number" step="any" placeholder="Auto"></label>
+                                    <label>Maximum<input name="y_max" type="number" step="any" placeholder="Auto"></label>
+                                </div>
+                                <p class="editor-help">Use the measurement's units. Enter a proportion such as 0.9 for 90%. Leave either field blank for automatic scaling.</p>
+                            </fieldset>
+                            <label class="card-check"><input name="ci" type="checkbox">Show 95% confidence intervals (Wilson)</label>
+                            <fieldset data-role="column-options"><legend>Table columns</legend></fieldset>
+                            <label data-pie class="card-check"><input name="donut" type="checkbox">Doughnut chart</label>
+                            <label data-box>Whiskers<select name="whiskers"><option value="tukey">Tukey</option><option value="min_max">Minimum and maximum</option><option value="p5_p95">5th to 95th percentile</option></select></label>
+                            <label data-matrix>Values<select name="normalization"><option value="count">Counts</option><option value="row_percent">Row percentages</option><option value="column_percent">Column percentages</option></select></label>
+                        </fieldset>
+                        <details data-dynamic><summary>Optional settings</summary>
+                            <div class="card-optional">
+                                <fieldset data-role="filter-options"><legend>Filter by</legend></fieldset>
+                                <fieldset data-role="comparison-options"><legend>Compare by</legend></fieldset>
+                                <label>Default comparison<select name="default_group"></select></label>
+                                <label>Case rows in exports<select name="export"><option value="summary">Summary only</option><option value="full">Include permitted rows</option></select></label>
+                                <fieldset data-role="benchmark-options"><legend>Fixed targets</legend><div data-role="benchmark-list"></div><button type="button" class="btn btn-outline" data-visual-action="add-target">Add target</button></fieldset>
+                            </div>
+                        </details>
+                        <fieldset><legend>Card size</legend><div class="card-size-fields">
+                            <label>Width (columns)<input name="width" type="number" min="1" max="12" required></label>
+                            <label>Height (rows)<input name="height" type="number" min="1" max="30" required></label>
+                        </div><button type="button" class="btn btn-outline" data-visual-action="preset">Use preset size</button></fieldset>
+                    </div>
+                </div>
             </div>
-        </details>
-        <fieldset><legend>3. Size</legend><div class="card-size-fields">
-            <label>Width (columns)<input name="width" type="number" min="1" max="12" required></label>
-            <label>Height (rows)<input name="height" type="number" min="1" max="30" required></label>
-        </div><button type="button" class="btn btn-outline" data-visual-action="preset">Use preset size</button></fieldset>
-        </div>
-        <div id="card-yaml-panel" role="tabpanel" aria-labelledby="card-yaml-tab" hidden>
-            <label>Card YAML<textarea name="card_yaml" rows="18" spellcheck="false" aria-describedby="card-form-error"></textarea></label>
+            <div id="card-yaml-panel" role="tabpanel" aria-labelledby="card-yaml-tab" hidden>
+                <label>Card YAML<textarea name="card_yaml" rows="18" spellcheck="false" aria-describedby="card-form-error"></textarea></label>
+            </div>
         </div>
         <p id="card-form-error" class="card-form-error" data-role="card-form-error" role="alert" tabindex="-1"></p>
         <div class="editor-actions"><button type="submit" class="btn btn-primary">Apply</button><button type="button" class="btn btn-outline" data-visual-action="preview-options">Preview</button><button type="button" class="btn btn-outline" data-visual-action="delete-card">Delete card</button></div>

@@ -152,60 +152,104 @@
     function checked(name) { return Array.from(form.querySelectorAll('input[name="' + name + '"]:checked'), function (node) { return node.value; }); }
     function measurement() { return catalog.measurements.find(function (m) { return m.id === field("measurement").value; }); }
     function displayFields(selector, shown) { form.querySelectorAll(selector).forEach(function (node) { node.hidden = !shown; }); }
+    function cardType() { return field("type").value.split(":")[0]; }
+    function tablePreset(id) {
+      if (id === "paired_reference_comparison") { return "reference_agreement"; }
+      return catalog.table_presets.some(item => item.id === id) ? id : "other";
+    }
+    function cardChoices(type, id) {
+      var picker = field("type");
+      picker.replaceChildren();
+      function addGroup(title, items) {
+        var group = el("optgroup");
+        group.label = title;
+        items.forEach(item => group.appendChild(new Option(item.label, item.id)));
+        picker.appendChild(group);
+      }
+      var tables = catalog.table_presets.concat({id: "other", label: "Other measurements"});
+      addGroup("Tables", tables.map(item => ({id: "table:" + item.id, label: "Table \u2013 " + item.label})));
+      addGroup("Charts", ["line", "bar", "pie", "boxplot", "confusion_matrix"].map(key => ({id: key, label: TYPES[key][0]})));
+      addGroup("Metrics", [{id: "value", label: "Single value"}]);
+      addGroup("Content", ["heading", "text", "divider"].map(key => ({id: key, label: TYPES[key][0]})));
+      picker.value = type === "table" ? "table:" + tablePreset(id) : type;
+    }
     function refreshGuide(reset) {
-      var type = field("type").value, original = selected.card || {}, query = original.query || {}, m;
+      var type = cardType(), original = selected.card || {}, query = original.query || {}, m;
       var dynamic = type !== "text" && type !== "divider" && type !== "heading";
-      part("table-picker").hidden = type !== "table";
+      dialog.classList.toggle("card-simple", !dynamic);
       displayFields("[data-dynamic]", dynamic); displayFields("[data-text]", type === "text");
-      displayFields("[data-line]", type === "line"); displayFields("[data-pie]", type === "pie");
+      displayFields("[data-pie]", type === "pie");
       displayFields("[data-y-axis]", type === "line" || type === "bar");
       ["y_min", "y_max"].forEach(function (key) { field(key).disabled = type !== "line" && type !== "bar"; });
       displayFields("[data-box]", type === "boxplot"); displayFields("[data-matrix]", type === "confusion_matrix");
       form.querySelectorAll('[data-role="source-options"] select').forEach(function (node) { node.disabled = !dynamic; });
       if (!dynamic) { return; }
       if (reset) {
-        choices(field("measurement"), catalog.measurements.filter(function (item) { return item.displays.indexOf(type) >= 0; }), query.measurement);
+        var preset = field("type").value.split(":")[1];
+        var compatible = catalog.measurements.filter(item => item.displays.includes(type) &&
+          (type !== "table" || tablePreset(item.id) === preset));
+        var title = catalog.table_presets.find(item => item.id === preset)?.label;
+        if (compatible.length === 1 && title) { compatible = [{id: compatible[0].id, label: title}]; }
+        choices(field("measurement"), compatible, query.measurement);
+        field("measurement").disabled = compatible.length === 1;
       }
       m = measurement();
-      var preset = m && (m.id === "paired_reference_comparison" ? "reference_agreement" : m.id);
-      choices(field("table_choice"), catalog.table_presets, preset, "Other table measurements");
-      form.querySelector('[data-role="measure-description"]').textContent = m ? m.description : "No compatible measurement.";
+      displayFields("[data-line]", type === "line" && m?.id !== "grouped_summary");
+      part("measure-description").textContent = m ? m.description : "No compatible measurement.";
       var sources = form.querySelector('[data-role="source-options"]');
       var previous = {}, polarities = {};
       sources.querySelectorAll("select[data-role]").forEach(function (node) { previous[node.dataset.role] = node.value; });
       sources.querySelectorAll("select[data-polarity]").forEach(function (node) { polarities[node.dataset.polarity] = node.value; });
       sources.replaceChildren();
       if (!m) { return; }
+      var names = {ground_truth: m.inputs.alternative_reference ? "GT 1" : "GT", alternative_reference: "GT 2",
+        prediction: "Prediction", value: "Source", category: "Category"};
       Object.keys(Object.assign({}, m.inputs, m.optional_inputs)).forEach(function (role) {
-        var kind = m.inputs[role] || m.optional_inputs[role], label = el("label", role.replace(/_/g, " "));
+        var kind = m.inputs[role] || m.optional_inputs[role], label = el("label", names[role] || role.replace(/_/g, " "));
+        var row = el("div", undefined, "card-source");
+        sources.appendChild(row);
         var select = el("select"); select.dataset.role = role;
         var binary = ["ground_truth", "prediction", "alternative_reference"].includes(role);
         choices(select, catalog.sources.filter(function (source) {
+          if (source.id === "llm_findings") { return role === "ground_truth"; }
           return (source.kind === kind && (!binary || source.binary)) ||
             (m.id === "numeric_distribution" && role === "value" && source.kind === "duration") ||
             (role === "prediction" && source.kind === "score" && source.range && source.unit === "0-100");
         }),
           Object.hasOwn(previous, role) ? previous[role] : sourceId((query.inputs || {})[role]), m.inputs[role] ? "Choose a data source" : "None");
-        select.required = !!m.inputs[role]; label.appendChild(select); sources.appendChild(label);
+        select.required = !!m.inputs[role]; label.appendChild(select); row.appendChild(label);
         if (binary) {
-          var positive = el("label", role.replace(/_/g, " ") + " positive class"), classes = el("select");
+          var positive = el("label", "Positive class"), classes = el("select");
           classes.dataset.polarity = role;
-          positive.appendChild(classes); sources.appendChild(positive);
+          positive.appendChild(classes); row.appendChild(positive);
+          classes.setAttribute("aria-label", label.firstChild.textContent + " positive class");
           var stored = (query.positive_classes || {})[role];
-          choices(classes, [{ id: "1", label: "Label 1" }, { id: "0", label: "Label 0" }],
-            polarities[role] || (stored === undefined ? "" : String(stored)), "Project default (label 1)");
+          // Keep explicit 1 distinct from inheritance on existing cards.
+          var defaultValue = stored === 1 ? "1" : "";
+          choices(classes, [{ id: defaultValue, label: "1 (project default)" }, { id: "0", label: "0" }],
+            polarities[role] ?? (stored === 0 ? "0" : defaultValue));
         }
       });
       var controls = original.controls || {};
       checks("filter-options", catalog.dimensions, controls.filters || [], "filters");
+      part("comparison-options").hidden = !m.comparison;
+      field("default_group").parentNode.hidden = !m.comparison;
       checks("comparison-options", m.comparison ? catalog.dimensions : [], controls.compare_by || [], "comparison");
       choices(field("default_group"), catalog.dimensions.filter(function (d) { return checked("comparison").indexOf(d.id) >= 0; }), original.default_compare_by, "None");
       field("ci").disabled = ["accuracy", "sensitivity", "specificity"].indexOf(m.id) < 0;
+      field("ci").parentNode.hidden = field("ci").disabled;
       if (field("ci").disabled) { field("ci").checked = false; }
       var savedColumns = query.measurement === m.id && original.columns?.length ? original.columns : m.columns;
-      checks("column-options", asOptions(m.columns), savedColumns, "columns");
-      form.querySelector('[data-role="column-options"]').hidden = type !== "table";
+      checks("column-options", columnOptions(m.columns), savedColumns, "columns");
+      form.querySelector('[data-role="column-options"]').hidden = type !== "table" || !m.columns.length;
       form.querySelector('[data-role="benchmark-options"]').hidden = ["value", "line", "bar", "boxplot"].indexOf(type) < 0;
+    }
+    function columnOptions(ids) {
+      return asOptions(ids).map(function (item) {
+        item.label = ["n", "tp", "tn", "fp", "fn", "ppv", "npv"].includes(item.id)
+          ? item.label.toUpperCase() : item.label.charAt(0).toUpperCase() + item.label.slice(1);
+        return item;
+      });
     }
     function asOptions(ids) {
       return ids.map(function (id) { return { id: id, label: id.replace(/_/g, " ") }; });
@@ -234,7 +278,7 @@
       }
       return row;
     }
-    function analysisRows(kind) { return Array.from(part("card-analysis").querySelectorAll('[data-analysis-row="' + kind + '"]')); }
+    function analysisRows(kind) { return Array.from(form.querySelectorAll('[data-analysis-row="' + kind + '"]')); }
     function analysisButton(parent, title, onClick) {
       var add = button(title, "add-analysis", "btn btn-outline");
       add.addEventListener("click", onClick); parent.appendChild(add);
@@ -258,20 +302,42 @@
       var parent = part("card-analysis");
       var current = measurement();
       if (!current || !["study_list", "grouped_summary", "cross_tab"].includes(current.id)) { return; }
-      var groups = groupIds(), fields = resultIds();
+      updateSourcePanel();
+      var fields = resultIds();
       parent.querySelectorAll('[data-analysis="column"],[data-analysis="sort"]').forEach(function (control) {
         choices(control, asOptions(fields), control.value, "Default");
       });
-      var x = parent.querySelector('[data-analysis="x"]');
-      if (!x) { return; }
-      var split = parent.querySelector('[data-analysis="split"]'), y = parent.querySelector('[data-analysis="y"]');
-      var selected = Array.from(y.selectedOptions, function (option) { return option.value; });
-      choices(x, asOptions(groups), x.value || groups[0], "Choose a dimension");
-      choices(split, asOptions(groups.filter(function (group) { return group !== x.value; })), split.value, "None");
-      choices(y, asOptions(fields.filter(function (id) { return !groups.includes(id); })));
-      Array.from(y.options).forEach(function (option, index) {
-        option.selected = selected.includes(option.value) || (!selected.length && index === 0);
+      var y = parent.querySelector('[data-analysis="y"]');
+      if (!y) { return; }
+      var split = parent.querySelector('[data-analysis="split"]');
+      if (split) {
+        var x = analysisValue(parent, "x");
+        if (split.value === x) { split.value = ""; }
+        for (var option of split.options) { option.disabled = !!x && option.value === x; }
+      }
+      var selectedIds = Array.from(y.selectedOptions, option => option.value);
+      var measures = analysisRows("measure").map(function (row) {
+        var op = analysisValue(row, "op");
+        var source = catalog.sources.find(item => item.id === analysisValue(row, "source"));
+        var unit = ["count", "distinct_count"].includes(op) ? "count" :
+          ["percent", "sensitivity", "specificity"].includes(op) ? "rate" : source?.unit;
+        return {id: analysisValue(row, "id"), label: analysisValue(row, "label"), op, unit};
       });
+      var first = measures.find(item => selectedIds.includes(item.id)) || measures[0];
+      y.replaceChildren();
+      measures.forEach(function (item) {
+        var option = new Option(item.label || item.id, item.id);
+        option.disabled = item.unit !== first.unit && selectedIds.length > 1;
+        option.selected = item === first || (selectedIds.includes(item.id) && item.unit === first.unit);
+        y.appendChild(option);
+      });
+      y.size = y.multiple ? Math.min(4, Math.max(1, measures.length)) : 1;
+      var stack = parent.querySelector('[data-analysis="stack"]');
+      if (stack) {
+        stack.disabled = !split.value || y.selectedOptions.length !== 1 || first?.op !== "count";
+        if (stack.disabled) { stack.checked = false; }
+        stack.parentNode.hidden = stack.disabled;
+      }
     }
     function measureRow(parent, measure, removable) {
       var row = analysisRow(parent, "measure", removable), condition = measure.condition || {};
@@ -290,7 +356,7 @@
         var distinct = op.value === "distinct_count";
         source.parentNode.hidden = !numeric && !distinct;
         choices(source, catalog.sources.filter(function (s) {
-          return numeric ? ["score", "duration"].includes(s.kind) : s.kind !== "text";
+          return numeric ? ["score", "duration"].includes(s.kind) : s.kind !== "text" && s.id !== "llm_findings";
         }), source.value || measure.source, "Choose a source");
         missing.parentNode.hidden = !distinct && (!numeric || op.value === "percent");
         choices(missing, asOptions(["exclude", distinct ? "include" : "zero"]), missing.value || measure.missing || "exclude");
@@ -299,16 +365,17 @@
       op.addEventListener("change", update); update();
     }
     function populateAnalysis(card) {
-      var mount = part("card-analysis"), m = measurement(), type = field("type").value;
+      var mount = part("card-analysis"), m = measurement(), type = cardType();
       mount.replaceChildren();
-      if (!m || ["text","heading","divider"].includes(type)) { return; }
+      part("measure-builder").replaceChildren();
+      if (!m || ["text","heading","divider"].includes(type)) { thresholdGuide(); return; }
       var q = card.query || {}, d = card.display || {};
       var list = m.id === "study_list", summary = m.id === "grouped_summary", cross = m.id === "cross_tab";
       if (list) {
-        analysisInput(mount, "study_list", "Studies to show", q.study_list || "all", asOptions(["all", "false_positives", "false_negatives"]));
+        analysisInput(part("measure-builder"), "study_list", "Studies to show", q.study_list || "all", asOptions(["all", "false_positives", "false_negatives"]));
       }
       var distribution = m.id === "numeric_distribution";
-      if (summary || cross || distribution) {
+      if ((summary && type === "table") || cross || distribution) {
         var dimensions = analysisSection(mount, "dimensions", "Group by");
         var groups = q.group_by || (type === "line" ? ["month"] : (type !== "table" ? ["site"] : []));
         for (var index = 0; index < (distribution ? 1 : cross ? 2 : 4); index++) {
@@ -322,7 +389,7 @@
         }
       }
       if (summary || cross) {
-        var measures = analysisSection(mount, "measures", "Measures");
+        var measures = analysisSection(part("measure-builder"), "measures", "Measures");
         (q.measures || [{id:"n",label:"Study volume",op:"count",missing:"exclude"}]).forEach(function (measure) {
           measureRow(measures, measure, !cross);
         });
@@ -351,12 +418,13 @@
         }
       }
       if (summary && type !== "table") {
-        var encoding = d.chart || {}, mapping = analysisSection(mount, "mapping", "Chart mapping");
-        var groupOptions = asOptions(groupIds());
-        analysisInput(mapping, "x", "X or category", encoding.x || groupIds()[0], groupOptions, "Choose a dimension");
-        analysisInput(mapping, "split", "Split by", encoding.split, groupOptions, "None");
-        var y = analysisInput(mapping, "y", "Y or value", "", asOptions(resultIds().filter(function (id) { return !groupIds().includes(id); })));
-        y.multiple = type !== "pie"; y.size = type === "pie" ? 1 : 4;
+        var encoding = d.chart || {}, mapping = analysisSection(mount, "mapping", "Group by");
+        var dimensions = catalog.dimensions.concat(catalog.date_dimensions);
+        analysisInput(mapping, "x", type === "pie" ? "Slices" : "X-axis", encoding.x || (type === "line" ? "month" : "site"), dimensions);
+        if (type !== "pie") { analysisInput(mapping, "split", "Split by", encoding.split, dimensions, "None"); }
+        var y = analysisInput(mapping, "y", type === "pie" ? "Slice value" : "Y-axis", "", asOptions(resultIds()));
+        y.multiple = type !== "pie";
+        y.required = true;
         Array.from(y.options).forEach(function (option, index) {
           option.selected = encoding.y ? encoding.y.includes(option.value) : index === 0;
         });
@@ -383,7 +451,26 @@
         analysisInput(columns, "order", "Sort direction", (d.sort || {}).order || "asc",
           [{id:"asc",label:"Ascending"},{id:"desc",label:"Descending"}]);
       }
-      var fixed = analysisSection(mount, "fixed", "Fixed population restrictions");
+      if (summary && type !== "table") { updateMapping(); }
+      else { updateSourcePanel(); }
+    }
+    function updateSourcePanel() {
+      var m = measurement();
+      if (!m) { return; }
+      var needsPair = analysisRows("measure").some(row => ["sensitivity", "specificity"].includes(analysisValue(row, "op"))) ||
+        (m.id === "study_list" && analysisValue(part("measure-builder"), "study_list") !== "all");
+      var inputs = Array.from(part("source-options").querySelectorAll("select[data-role]"));
+      var visible = inputs.length > 0 && (m.id !== "grouped_summary" || needsPair || inputs.some(input => input.value));
+      part("source-panel").hidden = !visible;
+      inputs.forEach(function (input) {
+        input.required = !!m.inputs[input.dataset.role] || needsPair;
+      });
+      thresholdGuide();
+    }
+    function populateRestrictions(q) {
+      var mount = part("restrictions");
+      mount.replaceChildren();
+      var fixed = analysisSection(mount, "fixed", "Restrict to");
       function addFixed(key, values) {
         var row = analysisRow(fixed, "fixed", true);
         analysisInput(row, "key", "Dimension", key, catalog.dimensions, "Choose a dimension");
@@ -395,6 +482,7 @@
     function saveAnalysis(card) {
       var mount = part("card-analysis"), q = card.query, type = card.type, id = q.measurement;
       var typed = ["grouped_summary", "cross_tab"].includes(id), list = id === "study_list";
+      if (!typed && !list && id !== selected.card?.query?.measurement) { delete card.display; }
       delete q.fixed_filters;
       var fixed = analysisRows("fixed").map(function (row) {
         return [analysisValue(row, "key"), analysisValue(row, "values").split(",").map(function (value) { return value.trim(); }).filter(Boolean)];
@@ -404,7 +492,7 @@
       if (id === "paired_reference_comparison") { q.named_discordance = true; }
       if (id === "numeric_distribution" && groupIds().length) { q.group_by = groupIds(); }
       if (!typed && !list) { return; }
-      if (list) { q.study_list = analysisValue(mount, "study_list"); }
+      if (list) { q.study_list = analysisValue(part("measure-builder"), "study_list"); }
       if (typed) {
         q.group_by = groupIds();
         q.measures = analysisRows("measure").map(function (row) {
@@ -433,7 +521,11 @@
         if (analysisValue(mount,"sort")) { card.display.sort = {id:analysisValue(mount,"sort"),order:analysisValue(mount,"order")}; }
       } else {
         var mapping = {x:analysisValue(mount,"x"),y:Array.from(mount.querySelector('[data-analysis="y"]').selectedOptions, function (option) { return option.value; })};
-        if (analysisValue(mount,"split")) { mapping.split = analysisValue(mount,"split"); }
+        var split = mount.querySelector('[data-analysis="split"]');
+        if (split?.value) { mapping.split = split.value; }
+        var groups = [mapping.x, mapping.split].filter(Boolean);
+        var previous = selected.card?.query?.group_by;
+        q.group_by = previous?.length === groups.length && groups.every(id => previous.includes(id)) ? previous : groups;
         var stack = mount.querySelector('[data-analysis="stack"]');
         if (stack && stack.checked) { mapping.stack = true; }
         card.display.chart = mapping;
@@ -452,7 +544,40 @@
         field("score_cutoff").min = source.range[0]; field("score_cutoff").max = source.range[1];
         panel.querySelector('[data-role="score-unit"]').textContent = "(" + source.unit + ")";
       }
-      field("policy").disabled = !panel.hidden;
+    }
+    function populateGT(query) {
+      var rule = query.llm_ground_truth;
+      field("gt_operator").value = rule?.operator || "any";
+      field("match_prediction").checked = rule ? !!rule.match_prediction : true;
+      var registered = new Set(catalog.policies.flatMap(policy => Object.keys(policy.findings)));
+      var options = catalog.sources.filter(source => source.binary && source.id.endsWith("_llm") && registered.has(source.id.slice(0, -4)))
+        .map(source => ({id: source.id.slice(0, -4), label: source.label.replace(/ LLM$/i, "").replace(/^LLM /i, "")}));
+      checks("gt-findings", options, rule?.findings || [], "gt_findings");
+      part("gt-composite").hidden = true;
+    }
+    function syncGT() {
+      var panel = part("gt-composite");
+      var active = part("source-options").querySelector('select[data-role="ground_truth"]:enabled')?.value === "llm_findings";
+      var lunit = part("source-options").querySelector('select[data-role="prediction"]:enabled')?.value === "lunit_findings";
+      var link = field("match_prediction");
+      link.parentNode.hidden = !lunit;
+      part("gt-link-help").hidden = !lunit;
+      // When converting an existing card, start with its selected prediction findings.
+      if (active && panel.hidden && !checked("gt_findings").length && lunit) {
+        var existing = checked("lunit_findings");
+        panel.querySelectorAll("[name=gt_findings]").forEach(input => { input.checked = existing.includes(input.value); });
+      }
+      panel.hidden = !active;
+      var linked = active && lunit && link.checked;
+      var chosen = checked("gt_findings");
+      var box = part("lunit-threshold-options");
+      box.querySelectorAll("[name=lunit_findings]").forEach(function (input) {
+        if (linked) { input.checked = chosen.includes(input.value); }
+        input.disabled = box.hidden || linked;
+        var row = input.closest(".finding-row");
+        row.hidden = linked && !input.checked;
+        row.querySelector("[data-finding]").disabled = box.hidden || !input.checked;
+      });
     }
     function thresholdGuide(settings) {
       scalarGuide();
@@ -464,30 +589,36 @@
         select.parentNode.hidden = select.disabled;
       });
       var box = form.querySelector('[data-role="lunit-threshold-options"]');
-      var usesLunit = Array.from(form.querySelectorAll('[data-role="source-options"] select')).some(function (node) { return node.value === "lunit_findings"; });
+      var usesLunit = Array.from(part("source-options").querySelectorAll("select[data-role]:enabled")).some(function (node) { return node.value === "lunit_findings"; });
       var policy = catalog.policies.find(function (p) { return p.id === field("policy").value; });
+      part("prediction-settings").hidden = !usesLunit;
+      field("policy").required = usesLunit;
+      field("policy").disabled = !usesLunit;
       box.hidden = !usesLunit || !policy;
-      box.querySelectorAll("input").forEach(function (node) {
-        node.disabled = box.hidden || (node.dataset.finding && checked("lunit_findings").indexOf(node.dataset.finding) < 0);
-      });
-      if (settings === undefined) { return; }
+      field("lunit_default").disabled = box.hidden;
+      if (settings === undefined) { syncGT(); return; }
       settings = settings || {};
       field("lunit_default").value = settings.default === undefined ? "" : settings.default;
       var list = form.querySelector('[data-role="lunit-finding-options"]'); list.replaceChildren();
-      if (!policy) { return; }
+      if (!policy) { syncGT(); return; }
+      var heading = el("div", undefined, "finding-row finding-heading");
+      heading.append(el("span", "Finding"), el("span", "Policy default"), el("span", "Override"));
+      list.appendChild(heading);
       Object.keys(policy.findings).forEach(function (finding) {
-        var row = el("div", undefined, "card-size-fields"), label = el("label", undefined, "card-check");
+        var row = el("div", undefined, "finding-row"), label = el("label", undefined, "card-check");
         var include = el("input"); include.type = "checkbox"; include.name = "lunit_findings"; include.value = finding;
         include.checked = !settings.findings || settings.findings.indexOf(finding) >= 0;
         label.append(include, document.createTextNode(finding.replace(/_/g, " ")));
-        var overrideLabel = el("label", "Cutoff override"), cutoff = el("input"); cutoff.type = "number";
+        var cutoff = el("input"); cutoff.type = "number";
         cutoff.min = policy.score_scale[0]; cutoff.max = policy.score_scale[1]; cutoff.step = "any";
-        cutoff.dataset.finding = finding; cutoff.placeholder = "Use default cutoff or policy (" + policy.findings[finding] + ")";
+        cutoff.dataset.finding = finding; cutoff.placeholder = "Auto";
+        cutoff.setAttribute("aria-label", finding.replace(/_/g, " ") + " cutoff override");
         cutoff.value = (settings.overrides || {})[finding] === undefined ? "" : settings.overrides[finding];
         cutoff.disabled = box.hidden || !include.checked;
         include.addEventListener("change", function () { cutoff.disabled = !include.checked; });
-        overrideLabel.appendChild(cutoff); row.append(label, overrideLabel); list.appendChild(row);
+        row.append(label, el("span", String(policy.findings[finding])), cutoff); list.appendChild(row);
       });
+      syncGT();
     }
     function addTarget(target) {
       var row = el("div", undefined, "card-target-row");
@@ -500,6 +631,7 @@
     }
     function openOptions(section, card, type) {
       selected = { section: section, card: card ? clone(card) : null, text: textarea.value };
+      form.querySelector("details").open = false;
       tabs.hidden = !card;
       setTab("visual");
       populate(card, type);
@@ -512,7 +644,7 @@
       field("card_yaml").value = yamlText;
       form.querySelector('[data-role="source-options"]').replaceChildren();
       var current = card || {}, query = current.query || {}, size = current.layout || { width: catalog.presets[type][0], height: catalog.presets[type][1] };
-      choices(field("type"), Object.keys(TYPES).map(function (id) { return { id: id, label: TYPES[id][0] }; }), current.type || type);
+      cardChoices(current.type || type, query.measurement);
       field("title").value = current.title || TYPES[type][0]; field("text").value = current.text || "";
       field("width").value = size.width; field("height").value = size.height;
       field("start").value = (current.window || {}).start || "M"; field("end").value = (current.window || {}).end || "D";
@@ -522,11 +654,21 @@
       field("donut").checked = !!(current.options || {}).donut;
       field("whiskers").value = (current.options || {}).whiskers || "tukey";
       field("normalization").value = (current.options || {}).normalization || "count";
-      choices(field("cohort"), catalog.cohorts, query.cohort, "All eligible records");
-      choices(field("policy"), catalog.policies, query.threshold_policy, "None (label predictions)");
+      populateRestrictions(query);
+      // Offer each PRIME cohort once and preserve the saved alias.
+      var manualId = query.cohort === "manual_label_present" ? query.cohort : "manual_gt_subset";
+      var cohorts = catalog.cohorts.filter(function (item) {
+        return item.id !== "all" && (item.id === manualId || !["manual_gt_subset", "manual_label_present"].includes(item.id));
+      }).map(function (item) {
+        return item.id === manualId ? {id: manualId, label: "Studies with manual ground truth"} : item;
+      });
+      cohorts.unshift({id: query.cohort === "all" ? "all" : "", label: "All eligible records"});
+      choices(field("cohort"), cohorts, query.cohort);
+      choices(field("policy"), catalog.policies, query.threshold_policy, "Choose a threshold policy");
       var transform = ((query.inputs || {}).prediction || {}).transform || {};
       field("score_operator").value = transform.operator || "gte";
       field("score_cutoff").value = transform.value ?? "";
+      populateGT(query);
       refreshGuide(true);
       thresholdGuide(query.lunit_thresholds || {});
       populateAnalysis(current);
@@ -534,7 +676,7 @@
       var deleting = form.querySelector('[data-visual-action="delete-card"]'); deleting.hidden = !card; deleting.disabled = selected.section.widgets.length === 1;
     }
     function candidate() {
-      var card = clone(selected.card || {}), type = field("type").value;
+      var card = clone(selected.card || {}), type = cardType();
       card.title = field("title").value.trim(); card.type = type;
       card.layout = { width: Number(field("width").value), height: Number(field("height").value) };
       if (type === "text" || type === "divider" || type === "heading") {
@@ -554,7 +696,10 @@
       });
       delete card.query.positive_classes;
       if (Object.keys(positiveClasses).length) { card.query.positive_classes = positiveClasses; }
-      [ ["cohort", "cohort"], ["threshold_policy", "policy"] ].forEach(function (pair) { if (field(pair[1]).value) { card.query[pair[0]] = field(pair[1]).value; } else { delete card.query[pair[0]]; } });
+      if (field("cohort").value) { card.query.cohort = field("cohort").value; }
+      else { delete card.query.cohort; }
+      if (!field("policy").disabled) { card.query.threshold_policy = field("policy").value; }
+      else if (Object.values(oldQuery.inputs || {}).includes("lunit_findings")) { delete card.query.threshold_policy; }
       if (!field("score_cutoff").disabled) {
         var previousBinding = oldQuery.inputs && oldQuery.inputs.prediction;
         card.query.inputs.prediction = {
@@ -567,6 +712,13 @@
         delete card.query.threshold_policy;
       }
       delete card.query.field_semantics;
+      delete card.query.llm_ground_truth;
+      if (card.query.inputs.ground_truth === "llm_findings") {
+        var gt = checked("gt_findings");
+        if (!gt.length) { throw new Error("Select at least one LLM finding for GT."); }
+        card.query.llm_ground_truth = {operator: field("gt_operator").value, findings: gt,
+          match_prediction: card.query.inputs.prediction === "lunit_findings" && field("match_prediction").checked};
+      }
       delete card.query.lunit_thresholds;
       if (!form.querySelector('[data-role="lunit-threshold-options"]').hidden) {
         var findings = checked("lunit_findings"), settings = {}, overrides = {};
@@ -623,6 +775,7 @@
       return card;
     }
     function setTab(tab) {
+      form.querySelector(".card-editor-body").scrollTop = 0;
       activeTab = tab;
       [visualTab, yamlTab].forEach(function (button, index) {
         var active = tab === (index ? "yaml" : "visual");
@@ -738,7 +891,7 @@
         field("width").value = used < 12 ? Math.min(catalog.presets.value[0], 12 - used) : catalog.presets.value[0];
       }
       if (action === "cancel") { dialog.close(); }
-      if (action === "preset") { var preset = catalog.presets[field("type").value]; field("width").value = preset[0]; field("height").value = preset[1]; }
+      if (action === "preset") { var preset = catalog.presets[cardType()]; field("width").value = preset[0]; field("height").value = preset[1]; }
       if (action === "add-target") { addTarget({}); }
       if (action === "preview-options") { submit(true); }
       if (action === "delete-card" && selected.card && selected.text === textarea.value) {
@@ -757,24 +910,21 @@
     });
     form.addEventListener("submit", function (event) { event.preventDefault(); submit(false); });
     field("type").addEventListener("change", function () {
-      refreshGuide(true); thresholdGuide(); populateAnalysis({});
+      refreshGuide(true); populateAnalysis({});
+      if (field("type").value === "table:classification_summary") {
+        checks("column-options", columnOptions(measurement().columns), ["n", "sensitivity", "specificity", "tp", "fp", "tn", "fn"], "columns");
+      }
       if (!selected.card) {
-        if (Object.values(TYPES).some(function (type) { return type[0] === field("title").value; })) { field("title").value = TYPES[field("type").value][0]; }
-        var preset = catalog.presets[field("type").value];
+        if (Object.values(TYPES).some(function (type) { return type[0] === field("title").value; })) { field("title").value = TYPES[cardType()][0]; }
+        var preset = catalog.presets[cardType()];
         field("width").value = preset[0]; field("height").value = preset[1];
       }
     });
-    function selectMeasurement() { refreshGuide(false); thresholdGuide(); populateAnalysis({}); }
+    function selectMeasurement() { refreshGuide(false); populateAnalysis({}); }
     field("measurement").addEventListener("change", selectMeasurement);
-    field("table_choice").addEventListener("change", function () {
-      if (!field("table_choice").value) { return; }
-      field("measurement").value = field("table_choice").value;
-      selectMeasurement();
-      if (field("measurement").value === "classification_summary") {
-        checks("column-options", asOptions(measurement().columns), ["n", "sensitivity", "specificity", "tp", "fp", "tn", "fn"], "columns");
-      }
-    });
+    part("measure-builder").addEventListener("change", updateMapping);
     part("card-analysis").addEventListener("change", updateMapping);
+    part("gt-composite").addEventListener("change", syncGT);
     field("policy").addEventListener("change", function () { thresholdGuide({}); });
     form.querySelector('[data-role="source-options"]').addEventListener("change", function () {
       if (!form.querySelector('[data-role="lunit-finding-options"]').children.length) { thresholdGuide({}); }

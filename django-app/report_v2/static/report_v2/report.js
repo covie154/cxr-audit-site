@@ -165,7 +165,7 @@ import './widgets/boot.mjs';
         }
         body.scrollTop = 0;
         const reference = frame.el.querySelector('[data-reference]');
-        if (reference) { reference.textContent = frame.type === 'value' ? '' : (payload.caption || ''); }
+        if (reference) { reference.textContent = frame.type === 'value' && !payload.llm_ground_truth ? '' : (payload.caption || ''); }
         const summary = frame.summary;
         if (summary) { summary.textContent = summaryText(payload); summary.hidden = frame.type === 'value'; }
     }

@@ -3,7 +3,7 @@ from copy import deepcopy
 from dataclasses import replace
 from .projects.prime import get_project_definition
 from .projects.base import Source, Dimension, ProjectCatalogError
-from .thresholds import source_id as binding_source, widget_policy
+from .thresholds import source_id as binding_source, widget_policy, composite_fields
 
 
 def configured_project(settings):
@@ -53,7 +53,8 @@ def widget_project(widget):
 def referenced_fields(widget, project, *, include_policy=True):
     query = widget["query"]
     sources = [binding_source(binding) for binding in query.get("inputs", {}).values()]
-    fields = {project.source(source).field for source in sources}
+    fields = {project.source(source).field for source in sources if source != "llm_findings"}
+    fields.update(composite_fields(query, project))
     controls = widget.get("controls", {})
     fields.update(project.dimension(d).field for d in controls.get("filters", []) + controls.get("compare_by", []))
     dimensions = [*query.get("group_by", []), *query.get("fixed_filters", {})]
@@ -99,6 +100,7 @@ def validate_bindings(widget, project):
         legacy = referenced_fields(widget, project, include_policy=False)
         if set(settings) not in (required, legacy):
             raise ValueError('Field snapshot must cover exactly the referenced sources and dimensions.')
+    gt_fields = composite_fields(query, project)
     roles = query.get('inputs', {})
     for role, source_id in roles.items():
         source = project.source(binding_source(source_id))
@@ -109,6 +111,7 @@ def validate_bindings(widget, project):
         if not isinstance(binding, str) or binding == "lunit_findings" or project.source(binding).kind != "label":
             raise ValueError(f"query.positive_classes.{role}: choose a stored binary label.")
     binary = [project.source(binding_source(roles[r])) for r in ('ground_truth','prediction','alternative_reference') if r in roles]
+    binary.extend(project.source(field) for field in gt_fields)
     meanings = []
     for source in binary:
         config = settings.get(source.field)
